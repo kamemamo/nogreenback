@@ -191,6 +191,7 @@
 "読み込めません: %@" = "Can't load: %@";
 "置き換えは登録されていません" = "No replacements yet";
 "✓ %d 件の置き換えを字幕に使っています" = "✓ Using %d replacements in subtitles";
+"NoGreenBack について" = "About NoGreenBack";
 "NoGreenBack を終了" = "Quit NoGreenBack";
 "ヘルプ" = "Help";
 "ショートカットの一覧" = "Keyboard Shortcuts";

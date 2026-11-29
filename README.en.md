@@ -40,6 +40,7 @@ The first build clones Syphon-Framework into `vendor/` and builds it. To support
 - **Left**: preview (transparent areas show a checkerboard).
 - **Right sidebar**: settings grouped by Camera, Cut-out Tuning, Person Position and Size, Background and Full-Screen Output, Draw, Keyboard, Recording, External Audio and ATEM Switcher.
 - **Shortcuts**: the ? button, Help > Keyboard Shortcuts, or ⌘/.
+- **Version**: NoGreenBack > About NoGreenBack in the menu bar.
 
 ## Receiving in OBS
 

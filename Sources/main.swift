@@ -2697,6 +2697,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     var helpButton = NSButton()
     var shortcutPopover: NSPopover?
 
+    /// 「NoGreenBack について」の窓を出す。版の番号は CFBundleShortVersionString と CFBundleVersion が同じなので、
+    /// 「バージョン 2.3.21 (2.3.21)」と 2 回出ないよう、かっこの中は出さない
+    @objc func showAbout(_ sender: Any?) {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [.version: ""])
+    }
+
     @objc func showShortcuts(_ sender: Any?) {
         if let p = shortcutPopover, p.isShown { p.close(); return }
         func cell(_ text: String, bold: Bool = false, dim: Bool = false) -> NSTextField {
@@ -3563,11 +3570,15 @@ let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.regular)
 
-// 最低限のメニュー (Cmd+Q で終了できるように)
+// 最低限のメニュー (版の番号を見られるように、Cmd+Q で終了できるように)
 let mainMenu = NSMenu()
 let appItem = NSMenuItem()
 mainMenu.addItem(appItem)
 let appMenu = NSMenu()
+// 「NoGreenBack について」: アイコン・名前・版の番号を出す macOS の標準の窓
+let aboutItem = appMenu.addItem(withTitle: L("NoGreenBack について"), action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "")
+aboutItem.target = delegate
+appMenu.addItem(.separator())
 appMenu.addItem(withTitle: L("NoGreenBack を終了"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 appItem.submenu = appMenu
 let helpItem = NSMenuItem()
