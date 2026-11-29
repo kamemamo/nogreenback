@@ -1,5 +1,6 @@
 // ATEM スイッチャーが USB でつながったか・外れたかを見張る
-// Blackmagic Design の USB 機器 (メーカー番号 0x1EDB) のうち、名前に「ATEM」が入っているものだけを数える
+// Blackmagic Design の USB 機器 (メーカー番号 0x1EDB) のうち、名前に「ATEM」が入っているもの
+// (ATEM Mini 無印のように名前が「Blackmagic Design」だけのものも) を数える
 // (同じメーカーのキャプチャー機器などには反応しない)
 
 import Foundation
@@ -62,8 +63,9 @@ final class ATEMUSBWatcher {
                 }
                 let name = IORegistryEntryCreateCFProperty(obj, "USB Product Name" as CFString, kCFAllocatorDefault, 0)?
                     .takeRetainedValue() as? String ?? ""
-                // 名前が読めないときも ATEM とみなす (読めないと項目が出ず、つなげなくなるため)
-                if name.isEmpty || name.localizedCaseInsensitiveContains("ATEM") { found = true }
+                // 名前が読めないときも ATEM とみなす (読めないと項目が出ず、つなげなくなるため)。
+                // ATEM Mini (無印) は、名前が会社名だけの「Blackmagic Design」になっている
+                if name.isEmpty || name.localizedCaseInsensitiveContains("ATEM") || name == "Blackmagic Design" { found = true }
                 IOObjectRelease(obj)
                 obj = IOIteratorNext(it)
             }
