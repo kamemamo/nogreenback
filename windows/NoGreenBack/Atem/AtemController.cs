@@ -1,6 +1,8 @@
 // ATEM スイッチャー (SPEC.md 12 章)
-// - Blackmagic Design の USB 機器 (メーカー番号 0x1EDB) のうち、名前に「ATEM」が入っているものがつながったら、自動でつなぐ。外れたら切る
+// - Blackmagic Design の USB 機器 (メーカー番号 0x1EDB) のうち、名前に「ATEM」が入っているもの
+//   (ATEM Mini 無印のように名前が「Blackmagic Design」だけのものも) がつながったら、自動でつなぐ。外れたら切る
 //   (同じメーカーのキャプチャー機器には反応しない。名前が読めないときは ATEM とみなす)
+//   名前は、Windows が付けた名前と、機器が USB で名乗っている名前 (Mac 版が読む名前と同じもの) の両方で調べる
 // - 操作は ATEM Software Control に入っている SDK (BMDSwitcherAPI。COM) で USB 越しに行う。
 //   入っていないときは、サイドバーに「ATEM Software Control を入れると、USB で操作できます」と出す
 // - つながったら、上部に入力ボタン (外部の入力の名前) と「ミックス」を出し、サイドバーに状態を出す
@@ -32,7 +34,10 @@ public sealed class AtemController : Observable, IDisposable
     readonly Settings settings;
     readonly Dispatcher dispatcher;
     readonly DeviceWatcher usbWatcher;
-    readonly Dictionary<string, string> usbDevices = [];   // ID → 名前 (Blackmagic の USB 機器)
+    readonly Dictionary<string, string[]> usbDevices = [];   // ID → 名前 (Blackmagic の USB 機器。読めた名前だけ)
+
+    // 機器が USB で名乗っている名前 (DEVPKEY_Device_BusReportedDeviceDesc)
+    const string BusReportedName = "{540b947e-8b40-45bc-a8a2-6a0b894cbda2} 4";
     readonly BlockingCollection<Action> work = new();
     readonly Thread worker;
     volatile bool wanted;   // つないでいたい (USB の ATEM がある)
@@ -71,17 +76,38 @@ public sealed class AtemController : Observable, IDisposable
         worker.Start();
 
         // Blackmagic の USB 機器の出入りを見張る (名前で ATEM を選ぶ)
-        usbWatcher = DeviceInformation.CreateWatcher("System.Devices.DeviceInstanceId:~~\"VID_1EDB\"", null, DeviceInformationKind.Device);
-        usbWatcher.Added += (_, d) => dispatcher.BeginInvoke(() => { usbDevices[d.Id] = d.Name ?? ""; Refresh(); });
+        usbWatcher = DeviceInformation.CreateWatcher("System.Devices.DeviceInstanceId:~~\"VID_1EDB\"", [BusReportedName], DeviceInformationKind.Device);
+        usbWatcher.Added += (_, d) =>
+        {
+            var names = NamesOf(d);
+            dispatcher.BeginInvoke(() =>
+            {
+                usbDevices[d.Id] = names;
+                Log.Write($"ATEM: Blackmagic の USB 機器「{string.Join("」「", names)}」");
+                Refresh();
+            });
+        };
         usbWatcher.Removed += (_, u) => dispatcher.BeginInvoke(() => { usbDevices.Remove(u.Id); Refresh(); });
         usbWatcher.Updated += (_, _) => { };
         usbWatcher.EnumerationCompleted += (_, _) => dispatcher.BeginInvoke(Refresh);
         usbWatcher.Start();
     }
 
+    /// Windows が付けた名前と、機器が USB で名乗っている名前 (読めたものだけ)
+    static string[] NamesOf(DeviceInformation d)
+    {
+        var bus = d.Properties.TryGetValue(BusReportedName, out var v) ? v as string : null;
+        return new[] { d.Name, bus }.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!.Trim()).Distinct().ToArray();
+    }
+
+    /// ATEM か: 名前に「ATEM」が入っている。ATEM Mini (無印) は、名前が会社名だけの「Blackmagic Design」になっている。
+    /// 名前が読めないときも ATEM とみなす (読めないと項目が出ず、つなげなくなるため。Mac 版と同じ)
+    static bool IsAtem(string[] names) => names.Length == 0 || names.Any(n =>
+        n.Contains("ATEM", StringComparison.OrdinalIgnoreCase) || n.Equals("Blackmagic Design", StringComparison.OrdinalIgnoreCase));
+
     void Refresh()
     {
-        bool found = usbDevices.Values.Any(n => n.Length == 0 || n.Contains("ATEM", StringComparison.OrdinalIgnoreCase));
+        bool found = usbDevices.Values.Any(IsAtem);
         if (found == Present) return;
         Present = found;
         Log.Write(found ? "ATEM: USB でつながりました" : "ATEM: USB が外れました");
