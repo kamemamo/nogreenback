@@ -19,6 +19,9 @@ public sealed class AppModel
     /// 手書き・ホワイトボード・キーボード・指し棒
     public Overlays.OverlayController Overlays { get; }
 
+    /// 背景の拡大
+    public Overlays.ZoomController Zoom { get; }
+
     /// マイク (録画と、メーター)
     public Audio.MicInput Mic { get; }
 
@@ -41,6 +44,7 @@ public sealed class AppModel
         Video = new Video.Pipeline(this);
         Outputs = new Video.OutputWindows(this);
         Overlays = new Overlays.OverlayController(this);
+        Zoom = new Overlays.ZoomController(this);
         Mic = new Audio.MicInput(settings);
         External = new Audio.ExternalAudio(settings);
         Atem = new Atem.AtemController(settings);

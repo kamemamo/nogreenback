@@ -20,6 +20,13 @@ public sealed record LayerImage(byte[] Pixels, int Width, int Height, int X, int
 public sealed record CanvasInfo(int Width, int Height, double PersonX, double PersonY, double PersonWidth, double PersonHeight,
     int CameraWidth, int CameraHeight);
 
+/// 背景の拡大のようす (合成した映像の座標)。Scale は倍率 (1 なら元の大きさ)、(CenterX, CenterY) は動かさない中心。
+/// Lens なら虫めがね (LensSize は丸の直径の、映像の高さに対する割合。LensAppear は出てくる途中の濃さ 0〜1)
+public sealed record ZoomState(float Scale, float CenterX, float CenterY, bool Lens, float LensSize, float LensAppear);
+
+/// 背景映像を置いた場所 (合成した映像の座標。拡大する前)
+public sealed record BackgroundFrame(double X, double Y, double Width, double Height);
+
 public sealed class Pipeline : Observable, IDisposable
 {
     readonly object gate = new();
@@ -66,6 +73,63 @@ public sealed class Pipeline : Observable, IDisposable
 
     /// ホワイトボードの板の濃さ (0 なら出さない)
     public float BoardOpacity { set => Volatile.Write(ref boardOpacity, value); }
+
+    ZoomState? zoom;
+    /// 背景の拡大 (null なら拡大しない)。UI のスレッドで入れ、合成のときに読む
+    public ZoomState? Zoom { get => Volatile.Read(ref zoom); set => Volatile.Write(ref zoom, value); }
+
+    // 合成した映像の録画 (録画の共有テクスチャを、このデバイスで開いたもの)
+    ScreenRecorder? canvasRecorder;
+    Vortice.Direct3D11.ID3D11Texture2D? recordTexture;
+    Vortice.DXGI.IDXGIKeyedMutex? recordMutex;
+    Vortice.Direct3D11.ID3D11RenderTargetView? recordRtv;
+
+    /// 合成した映像を録る録画を付ける (null で外す。外してから録画を止める)
+    public void SetCanvasRecorder(ScreenRecorder? recorder)
+    {
+        lock (gate)
+        {
+            recordRtv?.Dispose(); recordMutex?.Dispose(); recordTexture?.Dispose();
+            recordRtv = null; recordMutex = null; recordTexture = null;
+            canvasRecorder = null;
+            if (recorder == null || disposed || recorder.SharedHandle == IntPtr.Zero) return;
+            recordTexture = gpu.Device.OpenSharedResource<Vortice.Direct3D11.ID3D11Texture2D>(recorder.SharedHandle);
+            recordMutex = recordTexture.QueryInterface<Vortice.DXGI.IDXGIKeyedMutex>();
+            recordRtv = gpu.Device.CreateRenderTargetView(recordTexture);
+            canvasRecorder = recorder;
+        }
+    }
+
+    /// 合成した映像 (と指し棒) を録画に渡す。透明な所と、比率が違うときの余りは黒 (SPEC.md 9 章「合成した映像を録る」)
+    void RecordCanvas((GpuImage Image, Vector4 Rect)? pointer, int canvasW, int canvasH)
+    {
+        var rec = canvasRecorder;
+        if (rec == null || recordMutex == null || recordRtv == null || !rec.CanvasFrameDue()) return;
+        try
+        {
+            if (!KeyedMutex.Acquire(recordMutex, 0, 100)) return;   // 録画がまだ読んでいる
+            int w = rec.OutputWidth, h = rec.OutputHeight;
+            gpu.Present(recordRtv, w, h, checkerboard: false);
+            if (pointer is { } p)
+            {
+                // 指し棒の置き場所を、合成した映像の座標から録画の大きさに直す (Present と同じ置き方)
+                float sc = Math.Min((float)w / canvasW, (float)h / canvasH);
+                float ox = (w - canvasW * sc) / 2, oy = (h - canvasH * sc) / 2;
+                gpu.DrawImages(recordRtv, w, h, [(p.Image, new Vector4(ox + p.Rect.X * sc, oy + p.Rect.Y * sc, p.Rect.Z * sc, p.Rect.W * sc))]);
+            }
+            KeyedMutex.Release(recordMutex, 1);
+            rec.WriteCanvasFrame();
+        }
+        catch (Exception e)
+        {
+            Log.Write($"合成した映像を録画に渡せません: {e.Message}");
+            canvasRecorder = null;
+        }
+    }
+
+    BackgroundFrame? backgroundFrame;
+    /// 背景映像を置いた場所 (背景がなければ null)。最後に合成したときのもの
+    public BackgroundFrame? BackgroundFrame => Volatile.Read(ref backgroundFrame);
     int composedCount;
     long lastFpsTicks = Environment.TickCount64;
 
@@ -208,7 +272,7 @@ public sealed class Pipeline : Observable, IDisposable
 
         // 重ねる画像: 新しく入ったものを GPU に上げ、このキャンバスの大きさに合うものだけを重ねる
         var layers = new List<(GpuImage, Vector4)>(LayerCount);
-        (GpuImage, Vector4)? spoutSubtitle = null, pointerLayer = null;
+        (GpuImage, Vector4)? spoutSubtitle = null, pointerLayer = null, subtitleLayer = null;
         lock (layerGate)
         {
             for (int k = 0; k < LayerCount; k++)
@@ -228,6 +292,7 @@ public sealed class Pipeline : Observable, IDisposable
                 {
                     var item = (layerImages[k], new Vector4(cur.X, cur.Y, cur.Width, cur.Height));
                     if (k == (int)LayerKind.Pointer) pointerLayer = item;   // 指し棒は全画面出力に出したあとで重ねる
+                    else if (k == (int)LayerKind.Subtitle) subtitleLayer = item;   // 字幕は録画に渡したあとで重ねる (いちばん手前なので、順番は同じ)
                     else layers.Add(item);
                 }
             }
@@ -235,8 +300,13 @@ public sealed class Pipeline : Observable, IDisposable
 
         bool hasCamera = Camera.MillisecondsSinceLastFrame < 500;
         var background = Background.Pull();
+        var frame = background == null ? null : Gpu.FitBackground(canvasW, canvasH, background.Width, background.Height);
+        Volatile.Write(ref backgroundFrame, frame is { } f ? new BackgroundFrame(f.X, f.Y, f.Z, f.W) : null);
         gpu.Compose(canvasW, canvasH, personRect, s.Mirror, s.PersonOn && hasCamera, gain, Volatile.Read(ref boardOpacity), layers,
-            background);
+            background, Zoom);
+        // 合成した映像の録画には、字幕を焼き込まない (字幕は .srt と字幕トラックで残す)。指し棒は入れる
+        RecordCanvas(pointerLayer, canvasW, canvasH);
+        if (subtitleLayer is { } sl) gpu.DrawImages(gpu.CanvasRtv!, canvasW, canvasH, [sl]);
 
         // 全画面出力には指し棒を入れない (全画面出力の上には、画面の描き変えに合わせて動く指し棒のウィンドウを重ねる。
         // 映像の中の指し棒はカメラのコマごとにしか動かず、かくかくするため)。プレビューと Spout には、このあと重ねる
@@ -338,6 +408,8 @@ public sealed class Pipeline : Observable, IDisposable
         lock (gate)
         {
             disposed = true;
+            canvasRecorder = null;
+            recordRtv?.Dispose(); recordMutex?.Dispose(); recordTexture?.Dispose();
             segmenter?.Dispose();
             segmenter = null;
             preview?.Dispose();

@@ -6,6 +6,8 @@
 // - 音声は 48 kHz・モノラル・AAC。マイクの音は、最初の時刻を基準にサンプル数から時刻を付け直して隙間なく並べる
 //   (0.25 秒以上ずれたら基準を取り直す)。映像が始まる前の音は捨てる
 // 録画は合成とは別の Direct3D のデバイスで行う (エンコーダーと合成が同じデバイスの状態を取り合わないように)。
+// 合成した映像を録るとき (ForCanvas) は画面を取り込まず、Pipeline が合成のたびに共有テクスチャ (keyed mutex 付き) に描き、
+// WriteCanvasFrame で受け取る。共有テクスチャの鍵は、0 なら Pipeline が描ける、1 なら録画が読める。
 
 using System.Diagnostics;
 using System.IO;
@@ -27,10 +29,14 @@ public sealed class ScreenRecorder : IDisposable
 
     readonly object writeLock = new();
     readonly Gpu gpu = new();
-    readonly IDirect3DDevice d3dDevice;
-    readonly GraphicsCaptureItem item;
-    readonly Direct3D11CaptureFramePool pool;
-    readonly GraphicsCaptureSession session;
+    // 画面を録るとき
+    readonly IDirect3DDevice? d3dDevice;
+    readonly GraphicsCaptureItem? item;
+    readonly Direct3D11CaptureFramePool? pool;
+    readonly GraphicsCaptureSession? session;
+    // 合成した映像を録るとき: Pipeline が描き込む共有テクスチャ (出力の大きさ)
+    ID3D11Texture2D? shared;
+    Vortice.DXGI.IDXGIKeyedMutex? sharedMutex;
     readonly IMFDXGIDeviceManager deviceManager;
     readonly IMFSinkWriter writer;
     readonly int videoStream, audioStream = -1;
@@ -73,7 +79,56 @@ public sealed class ScreenRecorder : IDisposable
     float duckGain = 1;
     long lastSpeechTicks = long.MinValue;
 
+    /// 画面を録る
     public ScreenRecorder(DisplayInfo display, RecordOptions options, MicInput? mic, string tempPath, ExternalAudio? external = null)
+        : this(display.Width, display.Height, options, mic, tempPath, external)
+    {
+        // 画面の取り込み (このアプリの映さないウィンドウは、Overlays.OverlayController が取り込みから外している)
+        d3dDevice = CaptureInterop.CreateDirect3DDevice(gpu.Device);
+        item = CaptureInterop.CreateItemForMonitor(display);
+        poolSize = item.Size;
+        pool = Direct3D11CaptureFramePool.CreateFreeThreaded(d3dDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, item.Size);
+        pool.FrameArrived += OnFrame;
+        session = pool.CreateCaptureSession(item);
+        session.IsCursorCaptureEnabled = true;
+        try { session.IsBorderRequired = false; } catch { }
+        StartAudio();
+        session.StartCapture();
+        Log.Write($"録画: {display.Name} {display.Width}x{display.Height} → {outW}x{outH} {fps}fps {options.Mbps}Mbps {(options.Hevc ? "HEVC" : "H.264")}");
+    }
+
+    /// 合成した映像を録る (canvasW × canvasH は録画を始めたときの合成した映像の大きさ。この比率で、長辺を「長辺」以下にする)。
+    /// コマは Pipeline が SharedHandle のテクスチャに描いて、WriteCanvasFrame で渡す
+    public static ScreenRecorder ForCanvas(int canvasW, int canvasH, RecordOptions options, MicInput? mic, string tempPath, ExternalAudio? external = null)
+    {
+        var r = new ScreenRecorder(canvasW, canvasH, options, mic, tempPath, external);
+        r.shared = r.gpu.Device.CreateTexture2D(new Texture2DDescription
+        {
+            Width = (uint)r.outW, Height = (uint)r.outH, MipLevels = 1, ArraySize = 1,
+            Format = Vortice.DXGI.Format.B8G8R8A8_UNorm, SampleDescription = new Vortice.DXGI.SampleDescription(1, 0),
+            Usage = ResourceUsage.Default, BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource,
+            MiscFlags = ResourceOptionFlags.SharedKeyedMutex,
+        });
+        r.sharedMutex = r.shared.QueryInterface<Vortice.DXGI.IDXGIKeyedMutex>();
+        using (var res = r.shared.QueryInterface<Vortice.DXGI.IDXGIResource>()) r.SharedHandle = res.SharedHandle;
+        r.StartAudio();
+        Log.Write($"録画: 合成した映像 {canvasW}x{canvasH} → {r.outW}x{r.outH} {r.fps}fps {options.Mbps}Mbps {(options.Hevc ? "HEVC" : "H.264")}");
+        return r;
+    }
+
+    /// 合成した映像を録るときの共有テクスチャ (画面を録るときは 0)
+    public IntPtr SharedHandle { get; private set; }
+    /// 書き出す映像の大きさ
+    public int OutputWidth => outW;
+    public int OutputHeight => outH;
+
+    void StartAudio()
+    {
+        if (mic is { Enabled: true }) mic.SamplesArrived += OnMic;
+        if (external != null) external.SamplesArrived += OnExternal;
+    }
+
+    ScreenRecorder(int sourceW, int sourceH, RecordOptions options, MicInput? mic, string tempPath, ExternalAudio? external)
     {
         this.mic = mic;
         this.tempPath = tempPath;
@@ -86,10 +141,10 @@ public sealed class ScreenRecorder : IDisposable
             externalOnly = !hasMic;
         }
 
-        // 長辺は、画面の実際の画素数を縦横比を保って縮め、偶数にそろえる。画面のほうが小さければ画面のまま
-        double scale = options.LongSide > 0 ? Math.Min(1, (double)options.LongSide / Math.Max(display.Width, display.Height)) : 1;
-        outW = Math.Max(2, (int)Math.Round(display.Width * scale / 2) * 2);
-        outH = Math.Max(2, (int)Math.Round(display.Height * scale / 2) * 2);
+        // 長辺は、画面 (合成した映像) の実際の画素数を縦横比を保って縮め、偶数にそろえる。画面のほうが小さければ画面のまま
+        double scale = options.LongSide > 0 ? Math.Min(1, (double)options.LongSide / Math.Max(sourceW, sourceH)) : 1;
+        outW = Math.Max(2, (int)Math.Round(sourceW * scale / 2) * 2);
+        outH = Math.Max(2, (int)Math.Round(sourceH * scale / 2) * 2);
 
         MediaFactory.MFStartup().CheckError();
         deviceManager = MediaFactory.MFCreateDXGIDeviceManager();
@@ -151,20 +206,6 @@ public sealed class ScreenRecorder : IDisposable
         }
 
         writer.BeginWriting();
-
-        // 画面の取り込み (このアプリの映さないウィンドウは、Overlays.OverlayController が取り込みから外している)
-        d3dDevice = CaptureInterop.CreateDirect3DDevice(gpu.Device);
-        item = CaptureInterop.CreateItemForMonitor(display);
-        poolSize = item.Size;
-        pool = Direct3D11CaptureFramePool.CreateFreeThreaded(d3dDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, item.Size);
-        pool.FrameArrived += OnFrame;
-        session = pool.CreateCaptureSession(item);
-        session.IsCursorCaptureEnabled = true;
-        try { session.IsBorderRequired = false; } catch { }
-        if (hasMic) mic!.SamplesArrived += OnMic;
-        if (this.external != null) this.external.SamplesArrived += OnExternal;
-        session.StartCapture();
-        Log.Write($"録画: {display.Name} {display.Width}x{display.Height} → {outW}x{outH} {fps}fps {options.Mbps}Mbps {(options.Hevc ? "HEVC" : "H.264")}");
     }
 
     void OnFrame(Direct3D11CaptureFramePool sender, object args)
@@ -179,7 +220,7 @@ public sealed class ScreenRecorder : IDisposable
             {
                 // 画面の大きさが変わった。次のコマから新しい大きさで受け取る (縮める先の大きさはそのまま)
                 poolSize = size;
-                sender.Recreate(d3dDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
+                sender.Recreate(d3dDevice!, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
                 return;
             }
             firstFrameTime ??= frame.SystemRelativeTime;
@@ -196,22 +237,66 @@ public sealed class ScreenRecorder : IDisposable
             using var target = new GpuTarget();
             target.Ensure(gpu, outW, outH);
             gpu.CopyForSpout(target.Rtv!, outW, outH, source.Srv!, flip: false, straightAlpha: false);
+            WriteVideo(target, time);
+        }
+    }
 
-            using var buffer = MediaFactory.MFCreateDXGISurfaceBuffer(typeof(ID3D11Texture2D).GUID, target.Texture!, 0, false);
-            using (var b2 = buffer.QueryInterface<IMF2DBuffer>()) buffer.CurrentLength = b2.ContiguousLength;
-            using var sample = MediaFactory.MFCreateSample();
-            sample.AddBuffer(buffer);
-            sample.SampleTime = time;
-            sample.SampleDuration = TicksPerSecond / fps;
-            // 2 秒ごとにキーフレームにする (断片化した MP4 は、キーフレームごとに区切って書くので、落ちてもそこまで再生できる)
-            if (time >= nextKeyFrame)
+    /// 書き出す映像のコマを 1 つ書く (writeLock の中で呼ぶ)
+    void WriteVideo(GpuTarget target, long time)
+    {
+        using var buffer = MediaFactory.MFCreateDXGISurfaceBuffer(typeof(ID3D11Texture2D).GUID, target.Texture!, 0, false);
+        using (var b2 = buffer.QueryInterface<IMF2DBuffer>()) buffer.CurrentLength = b2.ContiguousLength;
+        using var sample = MediaFactory.MFCreateSample();
+        sample.AddBuffer(buffer);
+        sample.SampleTime = time;
+        sample.SampleDuration = TicksPerSecond / fps;
+        // 2 秒ごとにキーフレームにする (断片化した MP4 は、キーフレームごとに区切って書くので、落ちてもそこまで再生できる)
+        if (time >= nextKeyFrame)
+        {
+            sample.Set(SampleAttributeKeys.CleanPoint, 1u);
+            nextKeyFrame = time + 2 * TicksPerSecond;
+        }
+        writer.WriteSample(videoStream, sample);
+        lastVideoTime = time;
+        FrameCount++;
+    }
+
+    /// 合成した映像を録るとき: 次のコマを書く時刻になっているか (「フレームレート」より速い分は間引く)。
+    /// Pipeline の lock の中から呼ぶ
+    public bool CanvasFrameDue()
+    {
+        if (stopped || shared == null) return false;
+        if (FrameCount == 0) return true;
+        long time = Stopwatch.GetElapsedTime(startTicks).Ticks;
+        return time - lastVideoTime >= TicksPerSecond / fps - 20_000;
+    }
+
+    /// 合成した映像を録るとき: Pipeline が共有テクスチャに描き、鍵 1 で放したあとに呼ぶ。
+    /// 共有テクスチャをこのコマ用のテクスチャに写して鍵 0 で返し、書き出す
+    public void WriteCanvasFrame()
+    {
+        lock (writeLock)
+        {
+            if (shared == null || sharedMutex == null) return;
+            if (!KeyedMutex.Acquire(sharedMutex, 1, 100)) return;   // 待ちきれなければ、このコマは書かない
+            GpuTarget? target = null;
+            try
             {
-                sample.Set(SampleAttributeKeys.CleanPoint, 1u);
-                nextKeyFrame = time + 2 * TicksPerSecond;
+                if (!stopped)
+                {
+                    target = new GpuTarget();
+                    target.Ensure(gpu, outW, outH);
+                    gpu.Context.CopyResource(target.Texture!, shared);
+                }
             }
-            writer.WriteSample(videoStream, sample);
-            lastVideoTime = time;
-            FrameCount++;
+            finally { KeyedMutex.Release(sharedMutex, 0); }
+            if (target == null) return;
+            using (target)
+            {
+                long now = Stopwatch.GetTimestamp();
+                if (FrameCount == 0) startTicks = now;
+                WriteVideo(target, Stopwatch.GetElapsedTime(startTicks, now).Ticks);
+            }
         }
     }
 
@@ -302,13 +387,16 @@ public sealed class ScreenRecorder : IDisposable
     {
         if (mic != null) mic.SamplesArrived -= OnMic;
         if (external != null) external.SamplesArrived -= OnExternal;
-        try { session.Dispose(); } catch { }
+        try { session?.Dispose(); } catch { }
         lock (writeLock)
         {
             if (stopped) return;
             stopped = true;
-            pool.FrameArrived -= OnFrame;
-            pool.Dispose();
+            if (pool != null)
+            {
+                pool.FrameArrived -= OnFrame;
+                pool.Dispose();
+            }
             try { if (FrameCount > 0) writer.Finalize(); }
             catch (Exception e) { Log.Write($"録画を閉じられません: {e.Message}"); }
         }
@@ -349,6 +437,8 @@ public sealed class ScreenRecorder : IDisposable
         writer.Dispose();
         deviceManager.Dispose();
         source.Dispose();
+        sharedMutex?.Dispose();
+        shared?.Dispose();
         gpu.Dispose();
     }
 

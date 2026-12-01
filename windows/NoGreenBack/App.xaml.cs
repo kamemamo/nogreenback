@@ -75,6 +75,7 @@ public partial class App : Application
         // 画面を覆う透明なウィンドウ・録画の後片付けは、作ったらここで行う (SPEC.md 2 章)
         Model.Recording.Dispose();   // 録画中なら、ファイルを閉じてから終える
         Model.Subtitles.Dispose();
+        Model.Zoom.Dispose();
         Model.Overlays.Dispose();
         Model.Outputs.Dispose();
         Model.Video.Dispose();

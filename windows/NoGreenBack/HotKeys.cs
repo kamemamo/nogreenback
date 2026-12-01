@@ -34,7 +34,12 @@ public sealed partial class HotKeys : IDisposable
     const int BaseId = 0x4E47; // 'NG'
 
     readonly HwndSource source;
+    readonly AppState state;
     bool registered;
+
+    // 拡大している間だけ登録する Esc (ほかのアプリを操作中でも拡大をやめられるように。SPEC.md 8 章「拡大」)
+    const int EscapeId = BaseId + 0x100;
+    bool escapeRegistered;
 
     public HotKeys(HwndSource source, AppModel model)
     {
@@ -54,8 +59,31 @@ public sealed partial class HotKeys : IDisposable
             new('L', "指し棒のオン・オフ", () => st.PointerOn = !st.PointerOn),
             new('W', "ホワイトボードの表示・非表示", () => st.WhiteboardOn = !st.WhiteboardOn),
         ];
+        state = st;
         source.AddHook(Hook);
         Register(s.HotKeyModifiers);
+        st.PropertyChanged += OnStateChanged;
+        UpdateEscape();
+    }
+
+    void OnStateChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppState.ZoomOn)) UpdateEscape();
+    }
+
+    /// 拡大している間は Esc を登録し、やめたら外す (その間、ほかのアプリには Esc が届かない)
+    void UpdateEscape()
+    {
+        if (state.ZoomOn && !escapeRegistered)
+        {
+            escapeRegistered = RegisterHotKey(source.Handle, EscapeId, MOD_NOREPEAT, 0x1B /* VK_ESCAPE */);
+            if (!escapeRegistered) Log.Write("拡大: Esc を登録できません (ほかのアプリが使用中)");
+        }
+        else if (!state.ZoomOn && escapeRegistered)
+        {
+            UnregisterHotKey(source.Handle, EscapeId);
+            escapeRegistered = false;
+        }
     }
 
     /// 修飾キー (ModifierChoices の番号) で登録し直す。登録できなかったものは Unavailable になる
@@ -86,6 +114,7 @@ public sealed partial class HotKeys : IDisposable
     {
         if (msg == WM_HOTKEY)
         {
+            if (wParam.ToInt32() == EscapeId) { state.ZoomOn = false; handled = true; return IntPtr.Zero; }
             int i = wParam.ToInt32() - BaseId;
             if (i >= 0 && i < Entries.Count) { Entries[i].Action(); handled = true; }
         }
@@ -94,8 +123,10 @@ public sealed partial class HotKeys : IDisposable
 
     public void Dispose()
     {
+        state.PropertyChanged -= OnStateChanged;
         source.RemoveHook(Hook);
         Unregister();
+        if (escapeRegistered) { UnregisterHotKey(source.Handle, EscapeId); escapeRegistered = false; }
     }
 
     /// 画面の文字 (ツールチップなど) が、修飾キーを替えたときに追従するための元

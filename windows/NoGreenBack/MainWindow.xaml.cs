@@ -19,6 +19,10 @@ public partial class MainWindow : Window
         DataContext = model;
         InitializeComponent();
         SetUpLongSideCombo();
+        // 拡大の倍率の選択肢 (「%@ 倍」。項目を先に入れてから選ぶ)
+        var zoomIndex = model.Settings.ZoomLevelIndex;
+        foreach (var z in Choices.ZoomLevels) ZoomLevelCombo.Items.Add(Loc.L("%@ 倍", z.ToString(System.Globalization.CultureInfo.CurrentCulture)));
+        ZoomLevelCombo.SelectedIndex = zoomIndex;
         model.State.FpsText = "— fps";
 
         PreviewHost.PixelSizeChanged += (hwnd, w, h) => model.Video.AttachPreview(hwnd, w, h);
@@ -162,6 +166,9 @@ public partial class MainWindow : Window
         AddRow(Loc.L("%@ を押しながら", drawKey), Loc.L("ドラッグで描く（手書きがオンのとき）"));
         AddRow(Loc.L("%@ を 2 回", drawKey), Loc.L("手書きを全部消す"));
         AddRow(Loc.L("%@ ＋ 右クリック", drawKey), Loc.L("手書きを全部消す"));
+        AddHeader(Loc.L("拡大"));
+        AddRow(Loc.L("%@ ＋ ホイール", HotKeys.Prefix.TrimEnd('+')), Loc.L("背景を拡大する・倍率を変える（全画面出力の上ではホイールだけ）"));
+        AddRow("Esc", Loc.L("拡大をやめる（拡大しているとき。他のアプリを操作中でも効く）"));
         AddHeader(Loc.L("NoGreenBack の操作"));
         AddRow("Esc", Loc.L("全画面出力を閉じる（全画面出力を操作中のとき）"));
         AddRow("Ctrl+/", Loc.L("ショートカットの一覧"));
