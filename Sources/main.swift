@@ -137,6 +137,21 @@ final class Processor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @
         get { previewLock.lock(); defer { previewLock.unlock() }; return _pointer }
         set { previewLock.lock(); _pointer = newValue; previewLock.unlock() }
     }
+    private var _zoom: ZoomState?
+    /// 背景の拡大 (倍率と、合成した映像の座標での中心、虫めがねかどうか)。nil なら拡大しない。
+    /// 中心の点は動かさずに、そのまわりを大きくする (マウスの指している所が、拡大してもマウスの下に残る)
+    var zoom: ZoomState? {
+        get { previewLock.lock(); defer { previewLock.unlock() }; return _zoom }
+        set { previewLock.lock(); _zoom = newValue; previewLock.unlock() }
+    }
+    /// 虫めがねの影と縁の絵 (丸の大きさが同じあいだは作り直さない)
+    private var lensCache: (radius: Int, image: (shadow: CIImage, ring: CIImage, margin: CGFloat)?)?
+    private var _backgroundFrame: CGRect?
+    /// 背景映像を置いた場所 (合成した映像の座標。拡大する前)。背景がなければ nil
+    var backgroundFrame: CGRect? {
+        get { previewLock.lock(); defer { previewLock.unlock() }; return _backgroundFrame }
+        set { previewLock.lock(); _backgroundFrame = newValue; previewLock.unlock() }
+    }
     private var _board: Double?
     /// ホワイトボードの濃さ 0...1 (nil なら出さない)。背景の上・人物の後ろに半透明の白い板を敷く
     var board: Double? {
@@ -450,14 +465,37 @@ final class Processor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @
             let s = min(canvas.width / be.width, canvas.height / be.height)
             let tx = (canvas.width - be.width * s) / 2 - be.minX * s
             let ty = (canvas.height - be.height * s) / 2 - be.minY * s
-            let fitted = bg.transformed(by: CGAffineTransform(scaleX: s, y: s)
+            var fitted = bg.transformed(by: CGAffineTransform(scaleX: s, y: s)
                 .concatenating(CGAffineTransform(translationX: tx, y: ty)))
+            backgroundFrame = fitted.extent
+            // 拡大: 中心の点はそのままに、まわりを大きくする (人物・キーボード・手書きなどは大きくしない)。
+            // 虫めがねのときは、大きくした背景を中心のまわりの丸の中だけに出す (丸の外は元の背景のまま)
+            var lens: CIImage?
+            if let z = zoom, z.scale > 1.001 || z.lens != nil {
+                let c = z.center
+                let zoomed = fitted.transformed(by: CGAffineTransform(translationX: -c.x, y: -c.y)
+                    .concatenating(CGAffineTransform(scaleX: z.scale, y: z.scale))
+                    .concatenating(CGAffineTransform(translationX: c.x, y: c.y)))
+                    .cropped(to: canvas)
+                if let l = z.lens {
+                    let r = (canvas.height * l.size / 2).rounded()
+                    if lensCache?.radius != Int(r) { lensCache = (Int(r), LensRenderer.decorations(radius: r)) }
+                    if l.appear > 0.01, let d = lensCache?.image {
+                        lens = LensRenderer.image(zoomed: zoomed, center: c, radius: r, appear: l.appear, decorations: d)
+                    }
+                } else {
+                    fitted = zoomed
+                }
+            }
             let black = CIImage(color: .black).cropped(to: canvas)
             var under = fitted.composited(over: black)
             if let plate { under = plate.composited(over: under) }
+            // 虫めがねはホワイトボードの板より手前 (丸の中は板で薄くしない)、人物より奥
+            if let lens { under = lens.composited(over: under).cropped(to: canvas) }
             display = person.composited(over: under).cropped(to: canvas)
             source = display
         } else {
+            backgroundFrame = nil
             // 背景なし: Syphon には人物を元の大きさで送り (OBS 側で配置する)、
             // プレビューと全画面出力では、背景ありのときと同じ位置・大きさにする
             // (透明な下地を敷いて、映像の大きさを元のままにする。ホワイトボードは Syphon には入れない)
@@ -1102,6 +1140,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     /// いまの棒の傾き (度)。向きが変わるときは、すぐ変えずになめらかに回す
     var pointerAngle: CGFloat?
     var pointerScreen: NSScreen?
+    // 背景の拡大
+    var zoomButton = NSButton()
+    /// 「拡大」を押したときの倍率の選択肢
+    static let zoomChoices: [Double] = [1.5, 2, 3, 4]
+    /// 「拡大」を押したときの倍率 (次回起動時も使う)
+    var zoomLevel: Double {
+        get { UserDefaults.standard.object(forKey: "zoomLevel") as? Double ?? 2 }
+        set { UserDefaults.standard.set(newValue, forKey: "zoomLevel") }
+    }
+    /// 拡大の形 (0 = 背景全体、1 = 虫めがね (丸))。次回起動時も使う
+    var zoomShape: Int {
+        get { UserDefaults.standard.integer(forKey: "zoomShape") }
+        set { UserDefaults.standard.set(newValue, forKey: "zoomShape") }
+    }
+    /// 虫めがねの丸の直径 (映像の高さに対する割合)。次回起動時も使う
+    var lensSize: Double {
+        get { UserDefaults.standard.object(forKey: "lensSize") as? Double ?? 0.33 }
+        set { UserDefaults.standard.set(newValue, forKey: "lensSize") }
+    }
+    var lensSizeSlider = NSSlider()
+    /// 虫めがねの出てくる途中の濃さ (0〜1。拡大している間は 1 に、やめたら 0 になめらかに近づける)
+    var lensAppear: CGFloat = 0
+    /// 拡大しているか (「拡大」のボタンがオン)
+    var zoomOn = false
+    /// 目指す倍率 (ホイールで変わる) と、いまの倍率 (目指す倍率になめらかに近づける)
+    var zoomTarget: CGFloat = 1
+    var zoomScale: CGFloat = 1
+    /// 拡大の中心 (合成した映像の座標)。マウスになめらかについていく
+    var zoomCenter: CGPoint?
+    var zoomTimer: Timer?
+    /// 拡大している間だけ登録する Esc のショートカットの番号
+    var zoomEscID: UInt32?
+    var zoomWheelMonitors: [Any] = []
     // キーの説明用のキーボード
     var keyboardButton = NSButton()
     lazy var keyboardWindow = KeyboardWindow()
@@ -1738,6 +1809,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         keyboardButton.toolTip = L("キーボード (JIS / US 配列・テンキー付き。Mac と Windows のキーの名前入り) の絵を出します。手書きで「このキー」と示すときに使います。%@B", HotKeys.modifierSymbols)
         pointerButton = toolbarToggle(L("指し棒"), #selector(pointerToggled(_:)))
         pointerButton.toolTip = L("マウスの位置を指し棒の矢印で指します (オンの間はマウスカーソルを隠します)。%@L", HotKeys.modifierSymbols)
+        zoomButton = toolbarToggle(L("拡大"), #selector(zoomToggled(_:)))
+        zoomButton.toolTip = L("背景 (Mac の画面や iPhone の画面など) の、マウスのまわりを大きくして出します。人物や字幕は大きくしません。%@ を押しながらホイールで倍率を変えられます。Esc で元に戻ります", HotKeys.modifierSymbols)
+        let zoomPopup = NSPopUpButton()
+        zoomPopup.addItems(withTitles: Self.zoomChoices.map { L("%@ 倍", $0.formatted()) })
+        zoomPopup.selectItem(at: Self.zoomChoices.firstIndex { abs($0 - zoomLevel) < 0.01 } ?? 1)
+        zoomPopup.target = self
+        zoomPopup.action = #selector(zoomLevelChanged(_:))
+        zoomPopup.toolTip = L("「拡大」を押したときの倍率")
+        let zoomShapePopup = NSPopUpButton()
+        zoomShapePopup.addItems(withTitles: [L("全体"), L("虫めがね（丸）")])
+        zoomShapePopup.selectItem(at: zoomShape == 1 ? 1 : 0)
+        zoomShapePopup.target = self
+        zoomShapePopup.action = #selector(zoomShapeChanged(_:))
+        zoomShapePopup.toolTip = L("全体: 背景全体を拡大します / 虫めがね: マウスのまわりだけを丸の中で拡大して、丸の外は元のまま出します")
+        lensSizeSlider = NSSlider(value: lensSize, minValue: 0.15, maxValue: 0.7,
+                                  target: self, action: #selector(lensSizeChanged(_:)))
+        lensSizeSlider.toolTip = L("虫めがねの丸の大きさ (映像の高さに対する直径)")
+        lensSizeSlider.isEnabled = zoomShape == 1
+        installZoomWheel()
         KeyboardRenderer.layout = keyboardLayout
         let keyboardLayoutPopup = NSPopUpButton()
         keyboardLayoutPopup.addItems(withTitles: KeyboardRenderer.Layout.allCases.map(\.title))
@@ -1831,7 +1921,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         // 上部: 本番中に触るボタンだけを並べる (オンのときは色が付く)
         let toolbar = NSStackView(views: [
             personButton, outputCheck, overlayCheck, subtitleButton, termsButton, toolbarSeparator(),
-            annotationCheck, penButton, whiteboardButton, clearButton, keyboardButton, pointerButton, atemToolbarGroup, NSView(),
+            annotationCheck, penButton, whiteboardButton, clearButton, keyboardButton, pointerButton, zoomButton, atemToolbarGroup, NSView(),
             recordButton, recordLabel, fpsLabel, helpButton,
         ])
         toolbar.orientation = .horizontal
@@ -1910,7 +2000,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             sectionHeader(L("人物の位置と大きさ")),
             sideGrid([(L("位置"), cornerPopup), (L("大きさ"), sizeSlider), (L("表示する画面"), screenPopup)]),
             sectionHeader(L("背景と全画面出力")),
-            sideGrid([(L("背景映像"), bgPopup), (L("出す画面"), outputScreenPopup), (L("映像の比率"), aspectPopup)]),
+            sideGrid([(L("背景映像"), bgPopup), (L("出す画面"), outputScreenPopup), (L("映像の比率"), aspectPopup),
+                      (L("拡大の形"), zoomShapePopup), (L("拡大の倍率"), zoomPopup),
+                      (L("虫めがねの大きさ"), lensSizeSlider)]),
             sectionHeader(L("手書き")),
             sideGrid([(L("描くキー"), keyPopup), (L("色"), penRow), (L("太さ"), widthSlider),
                       (L("ボードの濃さ"), boardSlider)]),
@@ -2558,11 +2650,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         var tip = m, area = screen.frame
         let onOutput = outputWindow != nil && screen == outputScreen
         if onOutput {
-            guard let canvas = processor.latestImage?.extent, canvas.width > 0 else { return }
-            let sf = screen.frame
-            let s = min(sf.width / canvas.width, sf.height / canvas.height)
-            let tx = (sf.width - canvas.width * s) / 2, ty = (sf.height - canvas.height * s) / 2
-            tip = CGPoint(x: (m.x - sf.minX - tx) / s, y: (m.y - sf.minY - ty) / s)
+            guard let canvas = processor.latestImage?.extent, canvas.width > 0,
+                  let p = canvasPoint(fromOutput: m, on: screen) else { return }
+            tip = p
             area = canvas
         }
         let target = PointerRenderer.angle(tip: tip, in: area)
@@ -2582,6 +2672,145 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             pointerWindow.show(on: screen, from: PointerRenderer.base(tip: tip, angle: angle, in: area), to: tip)
         }
         if pointerWindow.isVisible != wasVisible { updateRecordedWindows() }
+    }
+
+    /// 全画面出力の画面の上の点 (画面全体の座標) を、合成した映像の座標に直す。
+    /// 全画面出力は、映像を画面に収まるように拡大して真ん中に出しているので、その逆をたどる
+    func canvasPoint(fromOutput m: CGPoint, on screen: NSScreen) -> CGPoint? {
+        guard let canvas = processor.latestImage?.extent, canvas.width > 0 else { return nil }
+        let sf = screen.frame
+        let s = min(sf.width / canvas.width, sf.height / canvas.height)
+        let tx = (sf.width - canvas.width * s) / 2, ty = (sf.height - canvas.height * s) / 2
+        return CGPoint(x: (m.x - sf.minX - tx) / s, y: (m.y - sf.minY - ty) / s)
+    }
+
+    // MARK: 背景の拡大
+
+    @objc func zoomToggled(_ sender: NSButton) { setZoom(sender.state == .on) }
+
+    @objc func zoomLevelChanged(_ sender: NSPopUpButton) {
+        zoomLevel = Self.zoomChoices[max(0, sender.indexOfSelectedItem)]
+        if zoomOn { zoomTarget = CGFloat(zoomLevel); startZoomTimer() }
+    }
+
+    @objc func zoomShapeChanged(_ sender: NSPopUpButton) {
+        zoomShape = sender.indexOfSelectedItem
+        lensSizeSlider.isEnabled = zoomShape == 1
+        if zoomOn { startZoomTimer() }
+    }
+
+    @objc func lensSizeChanged(_ sender: NSSlider) {
+        lensSize = sender.doubleValue
+        if zoomOn { startZoomTimer() }
+    }
+
+    /// 拡大を始める・やめる (scale: 始めるときの倍率。nil なら「拡大の倍率」)。
+    /// 倍率は急に変えず、0.3 秒ほどかけてなめらかに寄る・戻る
+    func setZoom(_ on: Bool, scale: CGFloat? = nil) {
+        if on, !zoomOn, zoomScale <= 1.001 { zoomCenter = nil }   // 前の中心から動かずに、今のマウスの所から寄る
+        zoomOn = on
+        zoomButton.state = on ? .on : .off
+        zoomTarget = on ? (scale ?? CGFloat(zoomLevel)) : 1
+        // 拡大している間は、他のアプリを操作中でも Esc で戻せるようにする (戻したら Esc は他のアプリに返す)
+        if on, zoomEscID == nil {
+            zoomEscID = hotKeys?.register(keyCode: kVK_Escape, modifiers: 0) { [weak self] in self?.setZoom(false) }
+        } else if !on, let id = zoomEscID {
+            hotKeys?.unregister(id)
+            zoomEscID = nil
+        }
+        // 画面を背景にしているときは、拡大しても文字がぼやけないよう、画面を細かく取り込む
+        if on { processor.background.screenFullResolution = true }
+        startZoomTimer()
+    }
+
+    func startZoomTimer() {
+        guard zoomTimer == nil else { return }
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [unowned self] _ in self.zoomTick() }
+        RunLoop.main.add(t, forMode: .common)
+        zoomTimer = t
+        zoomTick()
+    }
+
+    /// 1 秒に 60 回: 倍率を目指す倍率に近づけ、中心をマウスについていかせる
+    func zoomTick() {
+        zoomScale += (zoomTarget - zoomScale) * 0.2
+        if abs(zoomTarget - zoomScale) < 0.002 { zoomScale = zoomTarget }
+        let appearTarget: CGFloat = zoomOn ? 1 : 0
+        lensAppear += (appearTarget - lensAppear) * 0.2
+        if abs(appearTarget - lensAppear) < 0.01 { lensAppear = appearTarget }
+        if !zoomOn, zoomScale <= 1.001, lensAppear <= 0 {
+            // 戻り終わった
+            zoomScale = 1
+            zoomTimer?.invalidate()
+            zoomTimer = nil
+            processor.zoom = nil
+            processor.background.screenFullResolution = false
+            return
+        }
+        guard let frame = processor.backgroundFrame else { processor.zoom = nil; return }   // 背景がない
+        if let target = zoomMouseCenter(in: frame) {
+            zoomCenter = zoomCenter.map {
+                CGPoint(x: $0.x + (target.x - $0.x) * 0.35, y: $0.y + (target.y - $0.y) * 0.35)
+            } ?? target
+        }
+        processor.zoom = ZoomState(scale: zoomScale, center: zoomCenter ?? CGPoint(x: frame.midX, y: frame.midY),
+                                   lens: zoomShape == 1 ? (CGFloat(lensSize), lensAppear) : nil)
+    }
+
+    /// 拡大の中心にするマウスの位置 (合成した映像の座標)。
+    /// マウスが全画面出力の画面か、背景にしている画面の上にあるときだけ (ほかの画面にあるときは nil = 中心を動かさない)
+    func zoomMouseCenter(in frame: CGRect) -> CGPoint? {
+        let m = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(m, $0.frame, false) }) else { return nil }
+        var p: CGPoint
+        if outputWindow != nil, screen == outputScreen {
+            guard let c = canvasPoint(fromOutput: m, on: screen) else { return nil }
+            p = c
+        } else if let name = processor.background.screenName, screen.localizedName == name {
+            // 背景にしている画面は、画面全体をそのまま背景の場所に縮めて置いている
+            let sf = screen.frame
+            p = CGPoint(x: frame.minX + (m.x - sf.minX) / sf.width * frame.width,
+                        y: frame.minY + (m.y - sf.minY) / sf.height * frame.height)
+        } else {
+            return nil
+        }
+        // 背景の外 (比率が違うときの黒い余り) を中心にすると、拡大したときに黒い所が出るので、背景の中に収める
+        return CGPoint(x: min(max(p.x, frame.minX), frame.maxX), y: min(max(p.y, frame.minY), frame.maxY))
+    }
+
+    /// ⌃⌥⌘ を押しながらホイールを回すと倍率を変える (全画面出力の上ではホイールだけでよい)。
+    /// 拡大していないときに大きくする向きに回すと、拡大を始める。1 倍まで戻すと拡大をやめる
+    func installZoomWheel() {
+        let mods: NSEvent.ModifierFlags = [.control, .option, .command]
+        let held = { (e: NSEvent) in e.modifierFlags.intersection(.deviceIndependentFlagsMask).isSuperset(of: mods) }
+        // 他のアプリを操作中 (マウスの移動やホイールを見るだけなので、許可は要らない)
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in
+            if held(e) { self?.zoomWheel(e) }
+        }) { zoomWheelMonitors.append(m) }
+        // このアプリを操作中
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] e in
+            guard let self else { return e }
+            guard held(e) || (self.outputWindow != nil && e.window === self.outputWindow) else { return e }
+            self.zoomWheel(e)
+            return nil
+        }) { zoomWheelMonitors.append(m) }
+    }
+
+    func zoomWheel(_ e: NSEvent) {
+        // 「ナチュラルなスクロール」の設定によらず、ホイールを奥へ回す (指を上へ動かす) と大きくする
+        var dy = e.scrollingDeltaY
+        if e.isDirectionInvertedFromDevice { dy = -dy }
+        guard dy != 0 else { return }
+        let step = e.hasPreciseScrollingDeltas ? dy * 0.01 : dy * 0.1
+        let next = min(8, max(1, (zoomOn ? zoomTarget : 1) * exp(step)))
+        if next <= 1.02 {
+            if zoomOn { setZoom(false) }
+        } else if zoomOn {
+            zoomTarget = next
+            startZoomTimer()
+        } else {
+            setZoom(true, scale: next)
+        }
     }
 
     // MARK: キーの説明用のキーボード
@@ -2741,6 +2970,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         for r in [[cell(L("%@ を押しながら", drawKey), bold: true), cell(L("ドラッグで描く（手書きがオンのとき）"))],
                   [cell(L("%@ を 2 回", drawKey), bold: true), cell(L("手書きを全部消す"))],
                   [cell(L("%@ ＋ 右クリック", drawKey), bold: true), cell(L("手書きを全部消す"))],
+                  [cell(L("%@ ＋ ホイール", HotKeys.modifierSymbols), bold: true), cell(L("背景を拡大する・倍率を変える（全画面出力の上ではホイールだけ）"))],
+                  [cell("Esc", bold: true), cell(L("拡大をやめる（拡大しているとき。他のアプリを操作中でも効く）"))],
                   [cell("Esc", bold: true), cell(L("全画面出力を閉じる（全画面出力を操作中のとき）"))],
                   [cell("⌘ Q", bold: true), cell(L("終了"))]] { grid.addRow(with: r) }
         addMerged(note, space: 12)

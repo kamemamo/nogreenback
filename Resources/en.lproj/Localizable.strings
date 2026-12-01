@@ -213,3 +213,17 @@
 "この画面を録画しています。押すと録画を止めます (%@R)" = "This screen is being recorded. Press to stop recording (%@R)";
 "iPhone・iPad の画面: %@" = "iPhone/iPad screen: %@";
 "押したキーをキーボードの絵で光らせるには、「システム設定 > プライバシーとセキュリティ > 入力監視」で NoGreenBack を許可し、アプリを開き直してください。" = "To light up the keys you press on the keyboard, allow NoGreenBack in System Settings > Privacy & Security > Input Monitoring, then reopen the app.";
+"拡大" = "Zoom";
+"背景 (Mac の画面や iPhone の画面など) の、マウスのまわりを大きくして出します。人物や字幕は大きくしません。%@ を押しながらホイールで倍率を変えられます。Esc で元に戻ります" = "Magnifies the background (your Mac's screen, an iPhone screen and so on) around the mouse. The person and subtitles stay the same size. Hold %@ and turn the wheel to change the zoom level. Press Esc to go back";
+"%@ 倍" = "%@×";
+"「拡大」を押したときの倍率" = "The zoom level used when you press Zoom";
+"拡大の倍率" = "Zoom level";
+"%@ ＋ ホイール" = "%@ + wheel";
+"背景を拡大する・倍率を変える（全画面出力の上ではホイールだけ）" = "Zoom the background or change the zoom level (the wheel alone over the full-screen output)";
+"拡大をやめる（拡大しているとき。他のアプリを操作中でも効く）" = "Stop zooming (while zoomed; works while another app is in front)";
+"全体" = "Whole";
+"虫めがね（丸）" = "Magnifier (circle)";
+"全体: 背景全体を拡大します / 虫めがね: マウスのまわりだけを丸の中で拡大して、丸の外は元のまま出します" = "Whole: magnifies the whole background / Magnifier: magnifies only the area around the mouse inside a circle and leaves the rest as it is";
+"虫めがねの丸の大きさ (映像の高さに対する直径)" = "Size of the magnifier circle (diameter relative to the video height)";
+"拡大の形" = "Zoom style";
+"虫めがねの大きさ" = "Magnifier size";

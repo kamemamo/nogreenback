@@ -129,6 +129,13 @@ final class BackgroundSource: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         lock.lock(); defer { lock.unlock() }; return generation == gen
     }
 
+    /// 画面を背景にしているとき、画面を細かく取り込むか (拡大している間)
+    var screenFullResolution = false {
+        didSet {
+            if #available(macOS 12.3, *) { (screenFeed as? ScreenFeed)?.setFullResolution(screenFullResolution) }
+        }
+    }
+
     /// この Mac の画面を背景にする。
     /// NoGreenBack 自身のウィンドウ (人物の表示や全画面出力) は映さない。手書きのウィンドウだけは映す
     func startScreen(_ screen: NSScreen, keepWindows: [Int], onError: @escaping (String) -> Void) {
@@ -137,6 +144,7 @@ final class BackgroundSource: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         screenName = screen.localizedName
         lock.lock(); let gen = generation; lock.unlock()
         let feed = ScreenFeed()
+        feed.setFullResolution(screenFullResolution)
         feed.onFrame = { [weak self] image in
             guard let self else { return }
             self.lock.lock()
@@ -187,10 +195,26 @@ final class ScreenFeed: NSObject, SCStreamOutput, SCStreamDelegate {
         let keep = content.windows.filter { keepWindows.contains(Int($0.windowID)) }
         let filter = SCContentFilter(display: display, excludingApplications: me, exceptingWindows: keep)
 
-        // 長辺 1920 まで (背景は全画面出力の大きさに合わせて拡大・縮小されるため)
-        let scale = screen.backingScaleFactor
-        let w = Double(display.width) * scale, h = Double(display.height) * scale
-        let s = min(1, 1920 / max(w, h))
+        nativeSize = CGSize(width: Double(display.width) * screen.backingScaleFactor,
+                            height: Double(display.height) * screen.backingScaleFactor)
+        let config = configuration()
+
+        let stream = SCStream(filter: filter, configuration: config, delegate: self)
+        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        try await stream.startCapture()
+        self.stream = stream
+    }
+
+    /// 画面の本来の画素数
+    private var nativeSize = CGSize(width: 1920, height: 1080)
+    /// 細かく取り込むか (拡大している間。拡大しても文字がぼやけないように)
+    private(set) var fullResolution = false
+
+    /// 取り込みの設定。ふだんは長辺 1920 まで (背景は全画面出力の大きさに合わせて拡大・縮小されるため)。
+    /// 拡大している間は、画面の本来の細かさ (長辺 4096 まで) で取り込む
+    private func configuration() -> SCStreamConfiguration {
+        let w = nativeSize.width, h = nativeSize.height
+        let s = min(1, (fullResolution ? 4096 : 1920) / max(w, h))
         let config = SCStreamConfiguration()
         config.width = Int(w * s) / 2 * 2
         config.height = Int(h * s) / 2 * 2
@@ -199,11 +223,16 @@ final class ScreenFeed: NSObject, SCStreamOutput, SCStreamDelegate {
         config.showsCursor = true
         // 取り込んだコマをためておく数。最新の 1 枚しか使わないので少なめ (1 枚約 9 MB)
         config.queueDepth = 3
+        return config
+    }
 
-        let stream = SCStream(filter: filter, configuration: config, delegate: self)
-        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        try await stream.startCapture()
-        self.stream = stream
+    /// 取り込みの細かさを切り替える (拡大を始めたとき・やめたとき)
+    func setFullResolution(_ on: Bool) {
+        guard on != fullResolution else { return }
+        fullResolution = on
+        stream?.updateConfiguration(configuration()) { error in
+            if let error { NSLog("screen background: can't change resolution: \(error)") }
+        }
     }
 
     func stop() {

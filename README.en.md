@@ -36,7 +36,7 @@ The first build clones Syphon-Framework into `vendor/` and builds it. To support
 
 ## The window
 
-- **Toolbar**: only what you use while presenting — Person, Full Screen, PiP, Subtitles (and the subtitle settings button), Draw, Pen Lock, Whiteboard, Clear, Keyboard, Pointer, ATEM inputs, ● Record, the frame rate, and ? (shortcuts and tips). Toggles are colored while on (red while recording).
+- **Toolbar**: only what you use while presenting — Person, Full Screen, PiP, Subtitles (and the subtitle settings button), Draw, Pen Lock, Whiteboard, Clear, Keyboard, Pointer, Zoom, ATEM inputs, ● Record, the frame rate, and ? (shortcuts and tips). Toggles are colored while on (red while recording).
 - **Left**: preview (transparent areas show a checkerboard).
 - **Right sidebar**: settings grouped by Camera, Cut-out Tuning, Person Position and Size, Background and Full-Screen Output, Draw, Keyboard, Recording, External Audio and ATEM Switcher.
 - **Shortcuts**: the ? button, Help > Keyboard Shortcuts, or ⌘/.
@@ -117,6 +117,21 @@ Turn on **Pointer** (⌃⌥⌘ L) to point at the mouse position with a pointer 
 - The stick has a fixed length and always comes from the lower right of the arrow. It tilts a little more toward the left of the screen and follows smoothly. Near the bottom and right edges it turns to stay on screen, always staying to the lower right of the arrow (it never swings up or to the left). In the lower-right corner, part of the stick simply goes off screen (the tip still points where you want).
 - It's drawn directly on screen (and recorded). Over the full-screen output it's drawn inside the composited video, so you can point at another computer's screen too.
 
+### Zoom
+
+Press **Zoom** in the toolbar to magnify the background (your Mac's screen, an iPhone screen and so on) around the mouse. Use it to show small details on screen during a class.
+
+- Choose the zoom style in "Zoom style" in the sidebar.
+  - **Whole** (the default): magnifies the whole background.
+  - **Magnifier (circle)**: magnifies only the area around the mouse inside a circle with a white border. Outside the circle the background stays as it is, so it's easy to see where you're zooming. Change the circle size with "Magnifier size" (about a third of the video height by default).
+- **Only the background** gets bigger. The person, subtitles, keyboard and pointer stay the same size. The zoom shows in the preview, the full-screen output, Syphon and "Composited video" recordings. Nothing changes if no background is selected.
+- The zoomed area **follows the mouse**, and the spot under the mouse stays under the mouse. Keep the mouse over the screen used as the background or over the full-screen output (on other screens, the zoomed area stays put).
+- It zooms in smoothly over about 0.3 seconds (the magnifier fades in smoothly). Choose the zoom level in "Zoom level" in the sidebar (1.5× to 4×, 2× by default).
+- Hold ⌃⌥⌘ and turn the mouse wheel to change the zoom level between 1× and 8× (works while another app is in front). Turn the wheel away from you to zoom in and toward you to zoom out. Turning it away while not zoomed starts zooming, and going back to 1× stops it. Over the full-screen output, the wheel alone works.
+- While zoomed, press **Esc** to go back (works while another app is in front; other apps don't get Esc in the meantime). Pressing **Zoom** again also goes back.
+- When your Mac's screen is the background, it's captured in more detail while zoomed, so text stays sharp.
+- No special permission is needed.
+
 ### Screen recording
 
 **● Record** records the "Screen to record" and saves `NGB date time.mp4` to your Movies folder.
@@ -188,6 +203,8 @@ These work even while other apps are in front. In Stream Deck, assign them to a 
 | ⌃⌥⌘ B | Show or hide the keyboard |
 | ⌃⌥⌘ L | Pointer on or off |
 | ⌃⌥⌘ W | Show or hide the whiteboard |
+| ⌃⌥⌘ + wheel | Zoom the background or change the zoom level (the wheel alone over the full-screen output) |
+| Esc | Stop zooming (while zoomed) |
 
 If another app already uses a combination, it can't be registered and you'll be told at launch.
 
