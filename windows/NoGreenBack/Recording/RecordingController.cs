@@ -48,20 +48,35 @@ public sealed partial class RecordingController : Observable, IDisposable
     /// 録画している画面 (録画していなければ null)
     public DisplayInfo? RecordingDisplay => recorder != null ? recordingDisplay : null;
 
+    /// 画面ではなく合成した映像を録っている (始めている途中も含む)。このときは画面の取り込みから外すウィンドウはない
+    public bool RecordingCanvas { get; private set; }
+
     public RecordingController(AppModel model)
     {
         this.model = model;
         model.Displays.Changed += _ => RefreshChoices();
-        model.Settings.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Settings.RecordScreen)) Raise(nameof(SelectedDisplayId)); };
+        model.Settings.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(Settings.RecordScreen) or nameof(Settings.RecordCanvas)) Raise(nameof(SelectedDisplayId));
+        };
         elapsedTimer = new DispatcherTimer(TimeSpan.FromSeconds(0.5), DispatcherPriority.Background, (_, _) => UpdateElapsed(), Dispatcher.CurrentDispatcher);
         RefreshChoices();
     }
 
-    /// 選んでいる「録画する画面」(空は「表示する画面と同じ」)
+    /// 「録画する画面」の「合成した映像」の項目の ID (画面の名前とぶつからないように、名前に使わない文字を入れる)
+    const string CanvasId = "\u0001canvas";
+
+    /// 選んでいる「録画する画面」(空は「表示する画面と同じ」、CanvasId は「合成した映像」)
     public string SelectedDisplayId
     {
-        get => model.Displays.Find(model.Settings.RecordScreen)?.Name ?? "";
-        set { if (value != null) model.Settings.RecordScreen = value.Length == 0 ? null : value; }
+        get => model.Settings.RecordCanvas ? CanvasId : model.Displays.Find(model.Settings.RecordScreen)?.Name ?? "";
+        set
+        {
+            if (value == null) return;
+            if (value == CanvasId) { model.Settings.RecordCanvas = true; return; }
+            model.Settings.RecordCanvas = false;
+            model.Settings.RecordScreen = value.Length == 0 ? null : value;
+        }
     }
 
     /// 録画する画面 (覚えた名前の画面がなければ「表示する画面」)
@@ -72,6 +87,7 @@ public sealed partial class RecordingController : Observable, IDisposable
         DisplayChoices.Clear();
         DisplayChoices.Add(new RecordDisplayChoice("", Loc.L("表示する画面と同じ")));
         foreach (var d in model.Displays.All) DisplayChoices.Add(new RecordDisplayChoice(d.Name, d.Label));
+        DisplayChoices.Add(new RecordDisplayChoice(CanvasId, Loc.L("合成した映像（プレビューと同じ）")));
         Raise(nameof(SelectedDisplayId));
     }
 
@@ -85,9 +101,11 @@ public sealed partial class RecordingController : Observable, IDisposable
 
     async Task StartAsync()
     {
-        var display = RecordDisplay;
-        if (display == null) return;
         var s = model.Settings;
+        bool canvas = s.RecordCanvas;
+        // 合成した映像を録るときは、録画停止のパネルを操作ウィンドウのある画面に出す
+        var display = canvas ? MainWindowDisplay() ?? model.Displays.OverlayDisplay : RecordDisplay;
+        if (display == null) return;
         Busy = true;
         try
         {
@@ -100,20 +118,28 @@ public sealed partial class RecordingController : Observable, IDisposable
 
             // 録画停止のパネルを先に出して、録画の対象から外しておく
             recordingDisplay = display;
-            panel = new StopPanel(this);
+            RecordingCanvas = canvas;
+            panel = new StopPanel(this, canvas);
             panel.ShowAt(display);
             model.State.Recording = true;   // 取り込みから外すウィンドウが決まる (Overlays.OverlayController)
             model.Overlays.UpdateCaptureExclusion();
 
             var mic = model.Mic.Enabled ? model.Mic : null;
             var external = model.External;
-            recorder = await Task.Run(() => new ScreenRecorder(display, options, mic, temp, external));
+            if (canvas)
+            {
+                var c = model.Video.Canvas;
+                var rec = await Task.Run(() => ScreenRecorder.ForCanvas(c?.Width ?? 1920, c?.Height ?? 1080, options, mic, temp, external));
+                recorder = rec;
+                model.Video.SetCanvasRecorder(rec);
+            }
+            else recorder = await Task.Run(() => new ScreenRecorder(display, options, mic, temp, external));
             startedAt = DateTime.Now;
             elapsedTimer.Start();
             UpdateElapsed();
 
-            // 操作ウィンドウと同じ画面を録画するときは、操作ウィンドウを最小化する
-            if (Application.Current.MainWindow is { } mw && IsOnDisplay(mw, display) && mw.WindowState != WindowState.Minimized)
+            // 操作ウィンドウと同じ画面を録画するときは、操作ウィンドウを最小化する (合成した映像を録るときはしない)
+            if (!canvas && Application.Current.MainWindow is { } mw && IsOnDisplay(mw, display) && mw.WindowState != WindowState.Minimized)
             {
                 mw.WindowState = WindowState.Minimized;
                 minimizedMain = true;
@@ -122,8 +148,10 @@ public sealed partial class RecordingController : Observable, IDisposable
         catch (Exception e)
         {
             Log.Write($"録画を始められません: {e}");
+            model.Video.SetCanvasRecorder(null);
             recorder?.Dispose();
             recorder = null;
+            RecordingCanvas = false;
             ClosePanel();
             model.State.Recording = false;
             model.Overlays.UpdateCaptureExclusion();
@@ -144,6 +172,7 @@ public sealed partial class RecordingController : Observable, IDisposable
         bool noFrames = false, noAudio = false, externalOnly = rec.ExternalOnly;
         var subtitles = model.Subtitles;
         string trackLanguage = subtitles.TrackLanguage;
+        model.Video.SetCanvasRecorder(null);   // 合成から外してから止める
         try
         {
             (saved, noFrames, noAudio) = await Task.Run(() =>
@@ -185,6 +214,7 @@ public sealed partial class RecordingController : Observable, IDisposable
         {
             rec.Dispose();
             recorder = null;
+            RecordingCanvas = false;
             model.State.Recording = false;
             model.State.ElapsedText = "";
             model.Overlays.UpdateCaptureExclusion();
@@ -256,6 +286,10 @@ public sealed partial class RecordingController : Observable, IDisposable
         panel = null;
     }
 
+    /// 操作ウィンドウのある画面
+    DisplayInfo? MainWindowDisplay() =>
+        Application.Current.MainWindow is { } mw ? model.Displays.All.FirstOrDefault(d => IsOnDisplay(mw, d)) : null;
+
     static bool IsOnDisplay(Window w, DisplayInfo d)
     {
         var h = new WindowInteropHelper(w).Handle;
@@ -277,6 +311,7 @@ public sealed partial class RecordingController : Observable, IDisposable
         var rec = recorder;
         recorder = null;
         if (rec == null) return;
+        model.Video.SetCanvasRecorder(null);
         var done = Task.Run(() =>
         {
             rec.Stop();
@@ -299,7 +334,7 @@ public sealed partial class RecordingController : Observable, IDisposable
     {
         readonly TextBlock elapsed = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0), Text = "0:00" };
 
-        public StopPanel(RecordingController owner)
+        public StopPanel(RecordingController owner, bool canvas)
         {
             Title = "NoGreenBack Recording";
             ClickThrough = false;
@@ -314,7 +349,9 @@ public sealed partial class RecordingController : Observable, IDisposable
                 Cursor = System.Windows.Input.Cursors.Hand,
             };
             button.Click += (_, _) => owner.Toggle();
-            button.ToolTip = Loc.L("この画面を録画しています。押すと録画を止めます (%@R)", HotKeys.Prefix);
+            button.ToolTip = canvas
+                ? Loc.L("合成した映像を録画しています。押すと録画を止めます (%@R)", HotKeys.Prefix)
+                : Loc.L("この画面を録画しています。押すと録画を止めます (%@R)", HotKeys.Prefix);
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(button);
             row.Children.Add(elapsed);

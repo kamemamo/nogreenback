@@ -37,6 +37,8 @@ public static class Choices
     public static int[] RecFPS { get; } = [24, 25, 30, 50, 60];
     public static int[] RecAudioKbps { get; } = [64, 96, 128, 192, 256];
     public static double[] ExternalDucks { get; } = [1, 0.5, 0.25, 0.1];
+    /// 「拡大」を押したときの倍率
+    public static double[] ZoomLevels { get; } = [1.5, 2, 3, 4];
 }
 
 public sealed class Settings : Observable
@@ -79,6 +81,21 @@ public sealed class Settings : Observable
     [JsonPropertyName("matchOutputAspect")] public bool MatchOutputAspect { get => matchOutputAspect; set { if (Set(ref matchOutputAspect, value)) Raise(nameof(AspectIndex)); } }
     /// 0 出す画面に合わせる, 1 カメラと同じ
     [JsonIgnore] public int AspectIndex { get => MatchOutputAspect ? 0 : 1; set => MatchOutputAspect = value == 0; }
+    /// 「拡大」を押したときの倍率 (Choices.ZoomLevels のどれか)
+    double zoomLevel = 2;
+    [JsonPropertyName("zoomLevel")] public double ZoomLevel { get => zoomLevel; set { if (Set(ref zoomLevel, value)) Raise(nameof(ZoomLevelIndex)); } }
+    [JsonIgnore] public int ZoomLevelIndex
+    {
+        get { int i = Array.IndexOf(Choices.ZoomLevels, ZoomLevel); return i < 0 ? 1 : i; }
+        set { if (value >= 0) ZoomLevel = Choices.ZoomLevels[value]; }
+    }
+    /// 拡大の形: 0 全体, 1 虫めがね (丸)
+    int zoomShape;
+    [JsonPropertyName("zoomShape")] public int ZoomShape { get => zoomShape; set { if (Set(ref zoomShape, Math.Clamp(value, 0, 1))) Raise(nameof(IsLens)); } }
+    [JsonIgnore] public bool IsLens => ZoomShape == 1;
+    /// 虫めがねの丸の直径 (映像の高さに対する割合)
+    double lensSize = 0.33;
+    [JsonPropertyName("lensSize")] public double LensSize { get => lensSize; set => Set(ref lensSize, Math.Clamp(value, 0.15, 0.7)); }
 
     // ── ショートカット (Windows だけ) ──
     /// どこからでも使えるショートカットの修飾キー: 0 Ctrl+Alt+Shift (既定), 1 Ctrl+Alt+Win。
@@ -131,6 +148,9 @@ public sealed class Settings : Observable
     // ── 録画 ──
     string? recordScreen;
     [JsonPropertyName("recordScreen")] public string? RecordScreen { get => recordScreen; set => Set(ref recordScreen, value); }
+    /// 画面ではなく、合成した映像 (プレビューと同じ) を録画する
+    bool recordCanvas;
+    [JsonPropertyName("recordCanvas")] public bool RecordCanvas { get => recordCanvas; set => Set(ref recordCanvas, value); }
     bool recordMic = true;
     [JsonPropertyName("recordMic")] public bool RecordMic { get => recordMic; set => Set(ref recordMic, value); }
     string? recordMicID;
@@ -251,6 +271,9 @@ public sealed class AppState : Observable
     public bool WhiteboardOn { get => whiteboardOn; set => Set(ref whiteboardOn, value); }
     bool pointerOn;
     public bool PointerOn { get => pointerOn; set => Set(ref pointerOn, value); }
+    /// 背景の拡大 (上部の「拡大」)
+    bool zoomOn;
+    public bool ZoomOn { get => zoomOn; set => Set(ref zoomOn, value); }
     bool recording;
     public bool Recording { get => recording; set => Set(ref recording, value); }
     /// キーボードの上に、押したキーの組み合わせの文字を出しているか (字幕をその上に出すため)

@@ -326,7 +326,7 @@ public sealed partial class OverlayController : IDisposable
     readonly Dictionary<IntPtr, bool> excludedNow = [];
 
     /// 画面の取り込み (背景の画面・録画) から、このアプリのウィンドウを外す (SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE))。
-    /// - 録画中: 操作ウィンドウ・録画停止のパネル・デスクトップの字幕・全画面出力の画面の手書き (線は全画面出力の映像に入っているので二重にしない)
+    /// - 画面の録画中: 操作ウィンドウ・録画停止のパネル・デスクトップの字幕・全画面出力の画面の手書き (線は全画面出力の映像に入っているので二重にしない)
     /// - 画面を背景にしている間: その画面の上にある、操作ウィンドウ・ワイプ・全画面出力・キーボード・指し棒・録画停止のパネル・字幕
     ///   (合わせ鏡にならないように。手書きとホワイトボードは外さず、背景に映す)
     /// この指定はすべての取り込みに効くので、背景の画面と同じ画面を録画するときは、ワイプなどが録画にも映らない。
@@ -335,7 +335,8 @@ public sealed partial class OverlayController : IDisposable
     {
         var main = Application.Current?.MainWindow is { } mw ? new System.Windows.Interop.WindowInteropHelper(mw).Handle : IntPtr.Zero;
         var panel = model.Recording?.PanelHwnd ?? IntPtr.Zero;
-        bool recording = model.State.Recording;
+        // 合成した映像を録っている間は、画面を録らないので外さない
+        bool recording = model.State.Recording && model.Recording?.RecordingCanvas != true;
         var full = model.Outputs.FullDisplay;
         var bg = model.Displays.Find(model.Video.Background.ScreenName);
 

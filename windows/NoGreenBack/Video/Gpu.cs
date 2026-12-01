@@ -34,6 +34,9 @@ public sealed class Gpu : IDisposable
     // PSImage: 画像 (プリマルチプライドα) を rect に置く。外は何もしない
     // PSSpout: Spout に送る映像を写す。p0.x が 1 なら上下反転、p0.y が 1 ならストレートα (rgb を α で割る)
     // PSOpaque: 背景映像を rect に不透明で置く (機器によってはαが 0 で届くので、αは使わない)。外は何もしない
+    // PSLens: 虫めがね。rect に置いた (拡大した) 背景を、p0.xy を中心とする半径 p0.z の丸の中だけに出す。
+    //         p0.w は出てくる途中の濃さ (0..1。丸は 80% から 100% に広がる)。p1 は x 白い輪の太さ, y 外側の線の太さ, z 影のぼかし, w 影のずれ。
+    //         奥から: 影 (黒 0.55) → 外側の細い線 (灰 0.1, 0.6) → 拡大した背景 (届かない所は黒) → 白い輪
     const string Shaders = """
         cbuffer Params : register(b0) { float4 rect; float4 p0; float4 p1; };
         Texture2D tex : register(t0);
@@ -88,6 +91,28 @@ public sealed class Gpu : IDisposable
             return float4(tex.Sample(smp, q).rgb, 1);
         }
 
+        float4 PSLens(VO i) : SV_Target
+        {
+            float2 c = p0.xy;
+            float k = 0.8 + 0.2 * saturate(p0.w);
+            float r = p0.z * k, w = p1.x * k, lw = p1.y * k, blur = max(p1.z * k, 1), off = p1.w * k;
+            float d = length(i.pos.xy - c);
+            float ds = length(i.pos.xy - c - float2(0, off));
+            float4 o = float4(0, 0, 0, 0.55 * (1 - smoothstep(r - blur, r + blur, ds)));
+            float la = 0.6 * saturate(lw * 0.5 + 0.5 - abs(d - (r + w)));
+            o = float4(0.1, 0.1, 0.1, 1) * la + o * (1 - la);
+            float ca = saturate(r + w * 0.5 - d);
+            if (ca > 0)
+            {
+                float2 q = (i.pos.xy - rect.xy) / rect.zw;
+                float3 rgb = (any(q < 0) || any(q > 1)) ? float3(0, 0, 0) : tex.Sample(smp, q).rgb;
+                o = float4(rgb, 1) * ca + o * (1 - ca);
+            }
+            float ra = saturate(min(d - r + 0.5, r + w - d + 0.5));
+            o = float4(1, 1, 1, 1) * ra + o * (1 - ra);
+            return o * saturate(p0.w);
+        }
+
         float4 PSPresent(VO i) : SV_Target
         {
             float2 q = (i.pos.xy - rect.xy) / rect.zw;
@@ -104,7 +129,7 @@ public sealed class Gpu : IDisposable
     public ID3D11DeviceContext Context { get; }
 
     readonly ID3D11VertexShader vs;
-    readonly ID3D11PixelShader psComposite, psPresent, psFill, psImage, psOpaque, psSpout;
+    readonly ID3D11PixelShader psComposite, psPresent, psFill, psImage, psOpaque, psSpout, psLens;
     readonly ID3D11SamplerState sampler;
     readonly ID3D11BlendState blendOver;   // プリマルチプライドαで上に重ねる
     readonly ID3D11Buffer paramsBuffer;
@@ -140,6 +165,7 @@ public sealed class Gpu : IDisposable
         psImage = Device.CreatePixelShader(Compile("PSImage", "ps_5_0"));
         psOpaque = Device.CreatePixelShader(Compile("PSOpaque", "ps_5_0"));
         psSpout = Device.CreatePixelShader(Compile("PSSpout", "ps_5_0"));
+        psLens = Device.CreatePixelShader(Compile("PSLens", "ps_5_0"));
         // 画面の取り込み (Windows.Graphics.Capture) が別のスレッドからもこのデバイスを使うので、守りを付ける
         using (var mt = Context.QueryInterface<ID3D11Multithread>()) mt.SetMultithreadProtected(true);
         sampler = Device.CreateSamplerState(SamplerDescription.LinearClamp);
@@ -203,22 +229,42 @@ public sealed class Gpu : IDisposable
     /// キャンバスを合成する (奥から: 透明 (背景映像があれば黒と背景映像) → ホワイトボードの板 → 人物 → 重ねる画像 (キーボード・手書きの線・指し棒) の順)。
     /// 背景映像は、切らずに全部入るように縮めて真ん中に置く (比率が違うときの余りは黒)。
     /// 人物は personRect (x, y, 幅, 高さ) に置く。カメラのコマかマスクがまだないか、showPerson が false なら人物なし。
-    /// board は板の濃さ (0 なら出さない)
+    /// board は板の濃さ (0 なら出さない)。zoom は背景の拡大 (8 章「拡大」。背景だけを大きくし、虫めがねは板と人物のあいだに重ねる)
     public void Compose(int canvasW, int canvasH, Vector4 personRect, bool mirror, bool showPerson, float gain,
-        float board, IReadOnlyList<(GpuImage Image, Vector4 Rect)> layers, GpuImage? background = null)
+        float board, IReadOnlyList<(GpuImage Image, Vector4 Rect)> layers, GpuImage? background = null, ZoomState? zoom = null)
     {
         EnsureCanvas(canvasW, canvasH);
         Context.ClearRenderTargetView(canvasRtv!, background?.Srv != null ? new Color4(0, 0, 0, 1) : new Color4(0, 0, 0, 0));
         Context.OMSetRenderTargets(canvasRtv!);
         Context.RSSetViewport(new Viewport(0, 0, canvasW, canvasH));
         Context.OMSetBlendState(blendOver);
-        if (background?.Srv != null && background.Width > 0 && background.Height > 0)
+        Vector4? lensRect = null;
+        if (background?.Srv != null && FitBackground(canvasW, canvasH, background.Width, background.Height) is { } fitted)
         {
-            float sc = Math.Min((float)canvasW / background.Width, (float)canvasH / background.Height);
-            float bw = background.Width * sc, bh = background.Height * sc;
-            Draw(psOpaque, background.Srv, new ShaderParams { Rect = new Vector4((canvasW - bw) / 2, (canvasH - bh) / 2, bw, bh) });
+            // 拡大: 中心 c の点は動かさずに、まわりを z 倍にする (p' = c + (p − c) × z)
+            var rect = fitted;
+            if (zoom is { } z && (z.Scale > 1.001f || z.Lens))
+            {
+                var zoomed = new Vector4(z.CenterX + (fitted.X - z.CenterX) * z.Scale, z.CenterY + (fitted.Y - z.CenterY) * z.Scale,
+                    fitted.Z * z.Scale, fitted.W * z.Scale);
+                if (z.Lens) lensRect = zoomed;
+                else rect = zoomed;
+            }
+            Draw(psOpaque, background.Srv, new ShaderParams { Rect = rect });
         }
         if (board > 0) Draw(psFill, null, new ShaderParams { P1 = new Vector4(board, board, board, board) });
+        // 虫めがね: 板より手前 (丸の中は板で薄くしない)、人物より奥
+        if (lensRect is { } lr && zoom is { } lz && lz.LensAppear > 0.01f)
+        {
+            float r = MathF.Round(canvasH * lz.LensSize / 2);
+            float ring = Math.Max(3, r * 0.035f);
+            Draw(psLens, background!.Srv, new ShaderParams
+            {
+                Rect = lr,
+                P0 = new Vector4(lz.CenterX, lz.CenterY, r, lz.LensAppear),
+                P1 = new Vector4(ring, Math.Max(1, ring * 0.3f), r * 0.08f, r * 0.03f),
+            });
+        }
         Context.PSSetShaderResource(1, hasMask ? maskSrv! : null!);
         Draw(psComposite, cameraSrv, new ShaderParams
         {
@@ -229,6 +275,15 @@ public sealed class Gpu : IDisposable
         foreach (var (image, rect) in layers) Draw(psImage, image.Srv, new ShaderParams { Rect = rect });
         Context.OMSetBlendState(null);
         Context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
+    }
+
+    /// 背景映像を置く場所 (切らずに全部入るように縮めて真ん中に置く。x, y, 幅, 高さ)。大きさが 0 なら null
+    public static Vector4? FitBackground(int canvasW, int canvasH, int bgW, int bgH)
+    {
+        if (bgW <= 0 || bgH <= 0) return null;
+        float sc = Math.Min((float)canvasW / bgW, (float)canvasH / bgH);
+        float bw = bgW * sc, bh = bgH * sc;
+        return new Vector4((canvasW - bw) / 2, (canvasH - bh) / 2, bw, bh);
     }
 
     /// 画像 (プリマルチプライドα) を target の上に重ねる
@@ -316,7 +371,7 @@ public sealed class Gpu : IDisposable
         cameraSrv?.Dispose(); cameraTex?.Dispose();
         maskSrv?.Dispose(); maskTex?.Dispose();
         paramsBuffer.Dispose(); sampler.Dispose(); blendOver.Dispose();
-        psSpout.Dispose(); psOpaque.Dispose(); psImage.Dispose(); psFill.Dispose(); psPresent.Dispose(); psComposite.Dispose(); vs.Dispose();
+        psLens.Dispose(); psSpout.Dispose(); psOpaque.Dispose(); psImage.Dispose(); psFill.Dispose(); psPresent.Dispose(); psComposite.Dispose(); vs.Dispose();
         Context.Dispose(); Device.Dispose();
     }
 }
