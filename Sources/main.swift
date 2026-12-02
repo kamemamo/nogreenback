@@ -144,8 +144,8 @@ final class Processor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @
         get { previewLock.lock(); defer { previewLock.unlock() }; return _zoom }
         set { previewLock.lock(); _zoom = newValue; previewLock.unlock() }
     }
-    /// 虫めがねの影と縁の絵 (丸の大きさが同じあいだは作り直さない)
-    private var lensCache: (radius: Int, image: (shadow: CIImage, ring: CIImage, margin: CGFloat)?)?
+    /// 虫めがねの影と縁の絵 (形と大きさが同じあいだは作り直さない)
+    private var lensCache: (key: String, image: LensRenderer.Decorations?)?
     private var _backgroundFrame: CGRect?
     /// 背景映像を置いた場所 (合成した映像の座標。拡大する前)。背景がなければ nil
     var backgroundFrame: CGRect? {
@@ -478,10 +478,17 @@ final class Processor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @
                     .concatenating(CGAffineTransform(translationX: c.x, y: c.y)))
                     .cropped(to: canvas)
                 if let l = z.lens {
-                    let r = (canvas.height * l.size / 2).rounded()
-                    if lensCache?.radius != Int(r) { lensCache = (Int(r), LensRenderer.decorations(radius: r)) }
+                    // 丸は直径、四角は高さが「虫めがねの大きさ」。四角の横幅は、合成した映像と同じ縦横比にする
+                    let hh = (canvas.height * l.size / 2).rounded()
+                    let hw = l.shape == .circle ? hh : (hh * canvas.width / canvas.height).rounded()
+                    let half = CGSize(width: hw, height: hh)
+                    let key = "\(l.shape) \(Int(hw))x\(Int(hh))"
+                    if lensCache?.key != key {
+                        lensCache = (key, LensRenderer.decorations(shape: l.shape, half: half))
+                    }
                     if l.appear > 0.01, let d = lensCache?.image {
-                        lens = LensRenderer.image(zoomed: zoomed, center: c, radius: r, appear: l.appear, decorations: d)
+                        lens = LensRenderer.image(zoomed: zoomed, shape: l.shape, center: c, half: half,
+                                                  appear: l.appear, decorations: d)
                     }
                 } else {
                     fitted = zoomed
@@ -1149,12 +1156,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         get { UserDefaults.standard.object(forKey: "zoomLevel") as? Double ?? 2 }
         set { UserDefaults.standard.set(newValue, forKey: "zoomLevel") }
     }
-    /// 拡大の形 (0 = 背景全体、1 = 虫めがね (丸))。次回起動時も使う
+    /// 拡大の形 (0 = 背景全体、1 = 虫めがね (丸)、2 = 虫めがね (四角))。次回起動時も使う
     var zoomShape: Int {
         get { UserDefaults.standard.integer(forKey: "zoomShape") }
         set { UserDefaults.standard.set(newValue, forKey: "zoomShape") }
     }
-    /// 虫めがねの丸の直径 (映像の高さに対する割合)。次回起動時も使う
+    /// 虫めがねの大きさ (丸は直径、四角は高さ。映像の高さに対する割合)。次回起動時も使う
     var lensSize: Double {
         get { UserDefaults.standard.object(forKey: "lensSize") as? Double ?? 0.33 }
         set { UserDefaults.standard.set(newValue, forKey: "lensSize") }
@@ -1818,15 +1825,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         zoomPopup.action = #selector(zoomLevelChanged(_:))
         zoomPopup.toolTip = L("「拡大」を押したときの倍率")
         let zoomShapePopup = NSPopUpButton()
-        zoomShapePopup.addItems(withTitles: [L("全体"), L("虫めがね（丸）")])
-        zoomShapePopup.selectItem(at: zoomShape == 1 ? 1 : 0)
+        zoomShapePopup.addItems(withTitles: [L("全体"), L("虫めがね（丸）"), L("虫めがね（四角）")])
+        zoomShapePopup.selectItem(at: (0...2).contains(zoomShape) ? zoomShape : 0)
         zoomShapePopup.target = self
         zoomShapePopup.action = #selector(zoomShapeChanged(_:))
-        zoomShapePopup.toolTip = L("全体: 背景全体を拡大します / 虫めがね: マウスのまわりだけを丸の中で拡大して、丸の外は元のまま出します")
+        zoomShapePopup.toolTip = L("全体: 背景全体を拡大します / 虫めがね: マウスのまわりだけを丸か四角 (映像と同じ縦横比) の中で拡大して、外は元のまま出します")
         lensSizeSlider = NSSlider(value: lensSize, minValue: 0.15, maxValue: 0.7,
                                   target: self, action: #selector(lensSizeChanged(_:)))
-        lensSizeSlider.toolTip = L("虫めがねの丸の大きさ (映像の高さに対する直径)")
-        lensSizeSlider.isEnabled = zoomShape == 1
+        lensSizeSlider.toolTip = L("虫めがねの大きさ (丸は直径、四角は高さ。映像の高さに対する割合)")
+        lensSizeSlider.isEnabled = zoomShape == 1 || zoomShape == 2
         installZoomWheel()
         KeyboardRenderer.layout = keyboardLayout
         let keyboardLayoutPopup = NSPopUpButton()
@@ -2695,7 +2702,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
 
     @objc func zoomShapeChanged(_ sender: NSPopUpButton) {
         zoomShape = sender.indexOfSelectedItem
-        lensSizeSlider.isEnabled = zoomShape == 1
+        lensSizeSlider.isEnabled = zoomShape == 1 || zoomShape == 2
         if zoomOn { startZoomTimer() }
     }
 
@@ -2754,7 +2761,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             } ?? target
         }
         processor.zoom = ZoomState(scale: zoomScale, center: zoomCenter ?? CGPoint(x: frame.midX, y: frame.midY),
-                                   lens: zoomShape == 1 ? (CGFloat(lensSize), lensAppear) : nil)
+                                   lens: zoomShape == 1 ? (.circle, CGFloat(lensSize), lensAppear)
+                                       : zoomShape == 2 ? (.rect, CGFloat(lensSize), lensAppear) : nil)
     }
 
     /// 拡大の中心にするマウスの位置 (合成した映像の座標)。

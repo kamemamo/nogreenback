@@ -124,6 +124,7 @@ Press **Zoom** in the toolbar to magnify the background (your Mac's screen, an i
 - Choose the zoom style in "Zoom style" in the sidebar.
   - **Whole** (the default): magnifies the whole background.
   - **Magnifier (circle)**: magnifies only the area around the mouse inside a circle with a white border. Outside the circle the background stays as it is, so it's easy to see where you're zooming. Change the circle size with "Magnifier size" (about a third of the video height by default).
+  - **Magnifier (rectangle)**: like the circle, but uses a rectangle with the same aspect ratio as the video (16:9 for a 16:9 video). Use it to show part of the screen enlarged in the same shape as the screen. Change its size with "Magnifier size" (about a third of the video's width and height by default).
 - **Only the background** gets bigger. The person, subtitles, keyboard and pointer stay the same size. The zoom shows in the preview, the full-screen output, Syphon and "Composited video" recordings. Nothing changes if no background is selected.
 - The zoomed area **follows the mouse**, and the spot under the mouse stays under the mouse. Keep the mouse over the screen used as the background or over the full-screen output (on other screens, the zoomed area stays put).
 - It zooms in smoothly over about 0.3 seconds (the magnifier fades in smoothly). Choose the zoom level in "Zoom level" in the sidebar (1.5× to 4×, 2× by default).

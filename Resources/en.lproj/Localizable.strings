@@ -223,7 +223,8 @@
 "拡大をやめる（拡大しているとき。他のアプリを操作中でも効く）" = "Stop zooming (while zoomed; works while another app is in front)";
 "全体" = "Whole";
 "虫めがね（丸）" = "Magnifier (circle)";
-"全体: 背景全体を拡大します / 虫めがね: マウスのまわりだけを丸の中で拡大して、丸の外は元のまま出します" = "Whole: magnifies the whole background / Magnifier: magnifies only the area around the mouse inside a circle and leaves the rest as it is";
-"虫めがねの丸の大きさ (映像の高さに対する直径)" = "Size of the magnifier circle (diameter relative to the video height)";
+"虫めがね（四角）" = "Magnifier (rectangle)";
+"全体: 背景全体を拡大します / 虫めがね: マウスのまわりだけを丸か四角 (映像と同じ縦横比) の中で拡大して、外は元のまま出します" = "Whole: magnifies the whole background / Magnifier: magnifies only the area around the mouse inside a circle or a rectangle (same aspect ratio as the video) and leaves the rest as it is";
+"虫めがねの大きさ (丸は直径、四角は高さ。映像の高さに対する割合)" = "Magnifier size (the circle's diameter or the rectangle's height, relative to the video height)";
 "拡大の形" = "Zoom style";
 "虫めがねの大きさ" = "Magnifier size";
