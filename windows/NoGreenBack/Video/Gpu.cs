@@ -40,6 +40,7 @@ public sealed class Gpu : IDisposable
     //         p0.w は出てくる途中の濃さ (0..1。形は 80% から 100% に広がる)。p1 は x 白い輪の太さ, y 外側の線の太さ, z 影のぼかし, w 影のずれ。
     //         奥から: 影 (黒 0.55) → 外側の細い線 (灰 0.1, 0.6) → 拡大した背景 (届かない所は黒) → 白い輪
     //         s は形の縁からの距離 (中は負)。四角は、縁と輪がとがった角になるよう、x と y の大きい方で測る
+    // PSFrame: rect の四角の内側に沿った枠 (外から p0.x の太さの白、p0.y の太さの黒っぽい線 (灰 0.1, 0.6))。p0.z は濃さ
     const string Shaders = """
         cbuffer Params : register(b0) { float4 rect; float4 p0; float4 p1; float4 p2; };
         Texture2D tex : register(t0);
@@ -130,6 +131,17 @@ public sealed class Gpu : IDisposable
             return o * saturate(p0.w);
         }
 
+        float4 PSFrame(VO i) : SV_Target
+        {
+            float2 v = i.pos.xy - rect.xy;
+            float d = min(min(v.x, rect.z - v.x), min(v.y, rect.w - v.y));
+            float a = saturate(p0.z);
+            if (d < 0) return float4(0, 0, 0, 0);
+            if (d < p0.x) return float4(a, a, a, a);
+            if (d < p0.x + p0.y) return float4(0.06 * a, 0.06 * a, 0.06 * a, 0.6 * a);
+            return float4(0, 0, 0, 0);
+        }
+
         float4 PSPresent(VO i) : SV_Target
         {
             float2 q = (i.pos.xy - rect.xy) / rect.zw;
@@ -146,7 +158,7 @@ public sealed class Gpu : IDisposable
     public ID3D11DeviceContext Context { get; }
 
     readonly ID3D11VertexShader vs;
-    readonly ID3D11PixelShader psComposite, psPresent, psFill, psImage, psOpaque, psSpout, psLens;
+    readonly ID3D11PixelShader psComposite, psPresent, psFill, psImage, psOpaque, psSpout, psLens, psFrame;
     readonly ID3D11SamplerState sampler;
     readonly ID3D11BlendState blendOver;   // プリマルチプライドαで上に重ねる
     readonly ID3D11Buffer paramsBuffer;
@@ -183,6 +195,7 @@ public sealed class Gpu : IDisposable
         psOpaque = Device.CreatePixelShader(Compile("PSOpaque", "ps_5_0"));
         psSpout = Device.CreatePixelShader(Compile("PSSpout", "ps_5_0"));
         psLens = Device.CreatePixelShader(Compile("PSLens", "ps_5_0"));
+        psFrame = Device.CreatePixelShader(Compile("PSFrame", "ps_5_0"));
         // 画面の取り込み (Windows.Graphics.Capture) が別のスレッドからもこのデバイスを使うので、守りを付ける
         using (var mt = Context.QueryInterface<ID3D11Multithread>()) mt.SetMultithreadProtected(true);
         sampler = Device.CreateSamplerState(SamplerDescription.LinearClamp);
@@ -274,19 +287,8 @@ public sealed class Gpu : IDisposable
         if (lensRect is { } lr && zoom is { } lz && lz.LensAppear > 0.01f)
         {
             // 丸は直径、四角は高さが「虫めがねの大きさ」。四角の横幅は、合成した映像と同じ縦横比にする
-            bool square = lz.LensShape == ZoomState.Rectangle;
-            float hh = MathF.Round(canvasH * lz.LensSize / 2);
-            float hw = square ? MathF.Round(hh * canvasW / canvasH) : hh;
-            // 輪の太さと影は、丸の半径・四角の高さの半分で決める
-            float b = Math.Min(hw, hh);
-            float ring = Math.Max(3, b * 0.035f);
-            Draw(psLens, background!.Srv, new ShaderParams
-            {
-                Rect = lr,
-                P0 = new Vector4(lz.CenterX, lz.CenterY, hw, lz.LensAppear),
-                P1 = new Vector4(ring, Math.Max(1, ring * 0.3f), b * 0.08f, b * 0.03f),
-                P2 = new Vector4(hh, square ? 1 : 0, 0, 0),
-            });
+            var (hw, hh) = LensHalf(canvasW, canvasH, lz.LensShape, lz.LensSize);
+            DrawLens(background!.Srv!, lr, lz.CenterX, lz.CenterY, lz.LensShape, hw, hh, lz.LensAppear);
         }
         Context.PSSetShaderResource(1, hasMask ? maskSrv! : null!);
         Draw(psComposite, cameraSrv, new ShaderParams
@@ -307,6 +309,64 @@ public sealed class Gpu : IDisposable
         float sc = Math.Min((float)canvasW / bgW, (float)canvasH / bgH);
         float bw = bgW * sc, bh = bgH * sc;
         return new Vector4((canvasW - bw) / 2, (canvasH - bh) / 2, bw, bh);
+    }
+
+    /// 虫めがねの横と縦の半分の長さ (画素)。丸は直径、四角は高さが「虫めがねの大きさ」(高さ h に対する割合)。
+    /// 四角の横幅は、w × h と同じ縦横比にする
+    public static (float HalfW, float HalfH) LensHalf(int w, int h, int shape, float size)
+    {
+        float hh = MathF.Round(h * size / 2);
+        return (shape == ZoomState.Rectangle ? MathF.Round(hh * w / h) : hh, hh);
+    }
+
+    /// 虫めがねを描く (描き込み先とブレンドは呼ぶ側で決める)。zoomed は拡大した背景を置く四角。
+    /// 輪の太さと影は、丸の半径・四角の高さの半分で決める
+    void DrawLens(ID3D11ShaderResourceView srv, Vector4 zoomed, float cx, float cy, int shape, float hw, float hh, float appear)
+    {
+        float b = Math.Min(hw, hh);
+        float ring = Math.Max(3, b * 0.035f);
+        Draw(psLens, srv, new ShaderParams
+        {
+            Rect = zoomed,
+            P0 = new Vector4(cx, cy, hw, appear),
+            P1 = new Vector4(ring, Math.Max(1, ring * 0.3f), b * 0.08f, b * 0.03f),
+            P2 = new Vector4(hh, shape == ZoomState.Rectangle ? 1 : 0, 0, 0),
+        });
+    }
+
+    /// 画面に重ねる虫めがね (8 章「この PC の画面にも出す」): target 全体を透明にし、source (取り込んだ画面を target と同じ大きさにしたもの) を
+    /// (cx, cy) のまわりで scale 倍にして、虫めがねの中に出す
+    public void DrawScreenLens(ID3D11RenderTargetView target, int w, int h, ID3D11ShaderResourceView source,
+        float cx, float cy, float scale, int shape, float hw, float hh, float appear)
+    {
+        Context.ClearRenderTargetView(target, new Color4(0, 0, 0, 0));
+        Context.OMSetRenderTargets(target);
+        Context.RSSetViewport(new Viewport(0, 0, w, h));
+        if (appear > 0.01f && hw > 1 && hh > 1)
+            DrawLens(source, new Vector4(cx * (1 - scale), cy * (1 - scale), w * scale, h * scale), cx, cy, shape, hw, hh, appear);
+        Context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
+    }
+
+    /// 画面に重ねる枠 (「全体」のときに、全画面出力に映っている範囲を示す): target 全体を透明にし、area の内側に沿って
+    /// 白い線 (white の太さ) と、そのすぐ内側の細い黒っぽい線 (dark の太さ) を描く
+    public void DrawScreenFrame(ID3D11RenderTargetView target, int w, int h, Vector4 area, float white, float dark, float appear)
+    {
+        Context.ClearRenderTargetView(target, new Color4(0, 0, 0, 0));
+        Context.OMSetRenderTargets(target);
+        Context.RSSetViewport(new Viewport(0, 0, w, h));
+        if (appear > 0.01f && area.Z > 4 && area.W > 4)
+            Draw(psFrame, null, new ShaderParams { Rect = area, P0 = new Vector4(white, dark, appear, 0) });
+        Context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
+    }
+
+    /// 背景の画像を、target 全体に不透明で写す (大きさが違えば伸ばす)
+    public void CopyOpaque(ID3D11RenderTargetView target, int w, int h, GpuImage image)
+    {
+        if (image.Srv == null) return;
+        Context.OMSetRenderTargets(target);
+        Context.RSSetViewport(new Viewport(0, 0, w, h));
+        Draw(psOpaque, image.Srv, new ShaderParams { Rect = new Vector4(0, 0, w, h) });
+        Context.OMSetRenderTargets((ID3D11RenderTargetView)null!);
     }
 
     /// 画像 (プリマルチプライドα) を target の上に重ねる
@@ -394,7 +454,7 @@ public sealed class Gpu : IDisposable
         cameraSrv?.Dispose(); cameraTex?.Dispose();
         maskSrv?.Dispose(); maskTex?.Dispose();
         paramsBuffer.Dispose(); sampler.Dispose(); blendOver.Dispose();
-        psLens.Dispose(); psSpout.Dispose(); psOpaque.Dispose(); psImage.Dispose(); psFill.Dispose(); psPresent.Dispose(); psComposite.Dispose(); vs.Dispose();
+        psFrame.Dispose(); psLens.Dispose(); psSpout.Dispose(); psOpaque.Dispose(); psImage.Dispose(); psFill.Dispose(); psPresent.Dispose(); psComposite.Dispose(); vs.Dispose();
         Context.Dispose(); Device.Dispose();
     }
 }

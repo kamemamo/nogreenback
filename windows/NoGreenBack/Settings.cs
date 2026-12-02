@@ -96,6 +96,9 @@ public sealed class Settings : Observable
     /// 虫めがねの大きさ (丸は直径、四角は高さ。映像の高さに対する割合)
     double lensSize = 0.33;
     [JsonPropertyName("lensSize")] public double LensSize { get => lensSize; set => Set(ref lensSize, Math.Clamp(value, 0.15, 0.7)); }
+    /// 拡大のようすを、背景にしているこの PC の画面にも出すか (Mac 版の zoomOnMacScreen にあたる)
+    bool zoomOnScreen = true;
+    [JsonPropertyName("zoomOnScreen")] public bool ZoomOnScreen { get => zoomOnScreen; set => Set(ref zoomOnScreen, value); }
 
     // ── ショートカット (Windows だけ) ──
     /// どこからでも使えるショートカットの修飾キー: 0 Ctrl+Alt+Shift (既定), 1 Ctrl+Alt+Win。
@@ -274,6 +277,9 @@ public sealed class AppState : Observable
     /// 背景の拡大 (上部の「拡大」)
     bool zoomOn;
     public bool ZoomOn { get => zoomOn; set => Set(ref zoomOn, value); }
+    /// 操作ウィンドウをツールバーだけにしているか (上部の「小さく」。全画面出力を出すとオン、閉じるとオフ)
+    bool compact;
+    public bool Compact { get => compact; set => Set(ref compact, value); }
     bool recording;
     public bool Recording { get => recording; set => Set(ref recording, value); }
     /// キーボードの上に、押したキーの組み合わせの文字を出しているか (字幕をその上に出すため)

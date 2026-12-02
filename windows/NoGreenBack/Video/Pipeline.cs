@@ -84,6 +84,11 @@ public sealed class Pipeline : Observable, IDisposable
     /// 背景の拡大 (null なら拡大しない)。UI のスレッドで入れ、合成のときに読む
     public ZoomState? Zoom { get => Volatile.Read(ref zoom); set => Volatile.Write(ref zoom, value); }
 
+    volatile bool pointerOnFullScreen;
+    /// 映像の中の指し棒を、全画面出力にも入れるか (マウスが背景にしている画面の上にあるとき。
+    /// 全画面出力の画面の上では、全画面出力に重ねる指し棒のウィンドウが描くので入れない)
+    public bool PointerOnFullScreen { get => pointerOnFullScreen; set => pointerOnFullScreen = value; }
+
     // 合成した映像の録画 (録画の共有テクスチャを、このデバイスで開いたもの)
     ScreenRecorder? canvasRecorder;
     Vortice.Direct3D11.ID3D11Texture2D? recordTexture;
@@ -103,6 +108,55 @@ public sealed class Pipeline : Observable, IDisposable
             recordMutex = recordTexture.QueryInterface<Vortice.DXGI.IDXGIKeyedMutex>();
             recordRtv = gpu.Device.CreateRenderTargetView(recordTexture);
             canvasRecorder = recorder;
+        }
+    }
+
+    // 画面に重ねる虫めがね (Overlays.ScreenLensSurface が作った共有テクスチャを、このデバイスで開いたもの)
+    Vortice.Direct3D11.ID3D11Texture2D? lensTexture;
+    Vortice.DXGI.IDXGIKeyedMutex? lensMutex;
+    Vortice.Direct3D11.ID3D11RenderTargetView? lensRtv;
+    int lensW, lensH;
+
+    /// 背景にしている画面の取り込みを、合成のたびに写す共有テクスチャを付ける (0 で外す)。
+    /// 鍵が 0 の間はここで描き、1 にして渡す (受け取った側が写し終えたら 0 に戻す)
+    public void SetScreenLensTarget(IntPtr handle, int width, int height)
+    {
+        lock (gate)
+        {
+            lensRtv?.Dispose(); lensMutex?.Dispose(); lensTexture?.Dispose();
+            lensRtv = null; lensMutex = null; lensTexture = null;
+            if (handle == IntPtr.Zero || disposed) return;
+            try
+            {
+                lensTexture = gpu.Device.OpenSharedResource<Vortice.Direct3D11.ID3D11Texture2D>(handle);
+                lensMutex = lensTexture.QueryInterface<Vortice.DXGI.IDXGIKeyedMutex>();
+                lensRtv = gpu.Device.CreateRenderTargetView(lensTexture);
+                lensW = width; lensH = height;
+            }
+            catch (Exception e)
+            {
+                Log.Write($"画面に重ねる虫めがねに背景を渡せません: {e.Message}");
+                lensRtv?.Dispose(); lensMutex?.Dispose(); lensTexture?.Dispose();
+                lensRtv = null; lensMutex = null; lensTexture = null;
+            }
+        }
+    }
+
+    /// 背景にしている画面の取り込みを、画面に重ねる虫めがねに渡す (受け取る側がまだ前のを写していなければ、待たずに飛ばす)
+    void PassScreenToLens(GpuImage? background)
+    {
+        if (lensRtv == null || lensMutex == null || background?.Srv == null || Background.ScreenName == null) return;
+        try
+        {
+            if (!KeyedMutex.Acquire(lensMutex, 0, 0)) return;
+            gpu.CopyOpaque(lensRtv, lensW, lensH, background);
+            KeyedMutex.Release(lensMutex, 1);
+        }
+        catch (Exception e)
+        {
+            Log.Write($"画面に重ねる虫めがねに背景を渡せません: {e.Message}");
+            lensRtv?.Dispose(); lensMutex?.Dispose(); lensTexture?.Dispose();
+            lensRtv = null; lensMutex = null; lensTexture = null;
         }
     }
 
@@ -310,15 +364,19 @@ public sealed class Pipeline : Observable, IDisposable
         Volatile.Write(ref backgroundFrame, frame is { } f ? new BackgroundFrame(f.X, f.Y, f.Z, f.W) : null);
         gpu.Compose(canvasW, canvasH, personRect, s.Mirror, s.PersonOn && hasCamera, gain, Volatile.Read(ref boardOpacity), layers,
             background, Zoom);
+        PassScreenToLens(background);
         // 合成した映像の録画には、字幕を焼き込まない (字幕は .srt と字幕トラックで残す)。指し棒は入れる
         RecordCanvas(pointerLayer, canvasW, canvasH);
         if (subtitleLayer is { } sl) gpu.DrawImages(gpu.CanvasRtv!, canvasW, canvasH, [sl]);
 
-        // 全画面出力には指し棒を入れない (全画面出力の上には、画面の描き変えに合わせて動く指し棒のウィンドウを重ねる。
+        // 全画面出力の画面の上の指し棒は、全画面出力に入れない (全画面出力の上には、画面の描き変えに合わせて動く指し棒のウィンドウを重ねる。
         // 映像の中の指し棒はカメラのコマごとにしか動かず、かくかくするため)。プレビューと Spout には、このあと重ねる
-        // (字幕より手前になるが、指し棒が字幕に重なるのはまれなので、2 つ目の合成はしない)
+        // (字幕より手前になるが、指し棒が字幕に重なるのはまれなので、2 つ目の合成はしない)。
+        // 背景にしている画面の上の指し棒は、全画面出力にも入れる (全画面出力の上に指し棒のウィンドウがないため)
+        bool pointerFirst = pointerLayer != null && PointerOnFullScreen;
+        if (pointerFirst) gpu.DrawImages(gpu.CanvasRtv!, canvasW, canvasH, [pointerLayer!.Value]);
         fullScreen?.Present(checkerboard: false);
-        if (pointerLayer is { } pl) gpu.DrawImages(gpu.CanvasRtv!, canvasW, canvasH, [pl]);
+        if (!pointerFirst && pointerLayer is { } pl) gpu.DrawImages(gpu.CanvasRtv!, canvasW, canvasH, [pl]);
 
         // Spout: 背景があれば合成と同じものを送る。なければ人物を元の大きさのまま (隅に縮めずに) 送り、受け取る側で自由に置けるようにする
         // (板・キーボード・手書き・指し棒は入れない。字幕は作ったら下の中央に入れる)
@@ -416,6 +474,7 @@ public sealed class Pipeline : Observable, IDisposable
             disposed = true;
             canvasRecorder = null;
             recordRtv?.Dispose(); recordMutex?.Dispose(); recordTexture?.Dispose();
+            lensRtv?.Dispose(); lensMutex?.Dispose(); lensTexture?.Dispose();
             segmenter?.Dispose();
             segmenter = null;
             preview?.Dispose();
