@@ -153,6 +153,7 @@ public sealed partial class OverlayController : IDisposable
         {
             CursorHider.Show();
             model.Video.SetLayer(LayerKind.Pointer, null);
+            model.Video.PointerOnFullScreen = false;
             lastPointer = null; pointerAngle = null; pointerDisplay = null;
         }
 
@@ -266,27 +267,41 @@ public sealed partial class OverlayController : IDisposable
             : new LayerImage(l.Pixels, l.Rect.Width, l.Rect.Height, l.Rect.X, l.Rect.Y, canvas.Width, canvas.Height));
     }
 
-    /// 全画面出力の画面にマウスがあるとき、プレビューと Spout のために、合成した映像の中にも指し棒を描く
-    /// (デスクトップの指し棒は PointerSurface が描く。全画面出力の上にも、そちらを重ねる)。
+    /// 合成した映像の中にも指し棒を描く (デスクトップの指し棒は PointerSurface が描く)。
+    /// - マウスが全画面出力の画面にあるとき: プレビューと Spout のため (全画面出力の上には、デスクトップの指し棒を重ねる)
+    /// - マウスが背景にしている画面にあるとき: 全画面出力・プレビュー・Spout・録画のため (全画面出力の上には指し棒のウィンドウがないため)。
+    ///   拡大しているときは、マウスが止まっていても映像の中の場所が変わるので、毎回直す
     /// 先はマウスにぴったり付いていき、棒の傾きは少し遅れてなめらかに変わる
     void UpdatePointer()
     {
         if (!GetCursorPos(out var m)) return;
         var d = model.Displays.All.FirstOrDefault(x => m.X >= x.Left && m.X < x.Left + x.Width && m.Y >= x.Top && m.Y < x.Top + x.Height);
         var canvas = model.Video.Canvas;
-        if (d == null || canvas == null || model.Outputs.FullDisplay?.Name != d.Name)
+        bool onFull = d != null && model.Outputs.FullDisplay?.Name == d.Name;
+        bool onBackground = d != null && !onFull && model.Video.Background.ScreenName == d.Name;
+        Point? canvasTip = null;
+        if (d != null && canvas != null && onFull)
+        {
+            // 合成した映像の座標で考える (映像は画面に収まるように拡大して真ん中に出しているので、その逆をたどる)
+            double sc = Math.Min((double)d.Width / canvas.Width, (double)d.Height / canvas.Height);
+            double tx = (d.Width - canvas.Width * sc) / 2, ty = (d.Height - canvas.Height * sc) / 2;
+            canvasTip = new Point((m.X - d.Left - tx) / sc, (m.Y - d.Top - ty) / sc);
+        }
+        else if (d != null && canvas != null && onBackground)
+            canvasTip = ZoomController.CanvasFromBackground(model.Video, d, m.X, m.Y, zoomed: true);
+        if (d == null || canvas == null || canvasTip is not { } tip)
         {
             if (pointerDisplay != null) { model.Video.SetLayer(LayerKind.Pointer, null); pointerDisplay = null; lastPointer = null; pointerAngle = null; }
+            model.Video.PointerOnFullScreen = false;
             return;
         }
         if (d != pointerDisplay) { pointerDisplay = d; pointerAngle = null; }
+        model.Video.PointerOnFullScreen = onBackground;
 
-        // 合成した映像の座標で考える (映像は画面に収まるように拡大して真ん中に出しているので、その逆をたどる)
-        double sc = Math.Min((double)d.Width / canvas.Width, (double)d.Height / canvas.Height);
-        double tx = (d.Width - canvas.Width * sc) / 2, ty = (d.Height - canvas.Height * sc) / 2;
-        var tip = new Point((m.X - d.Left - tx) / sc, (m.Y - d.Top - ty) / sc);
         var area = new Rect(0, 0, canvas.Width, canvas.Height);
-        double target = PointerRenderer.Angle(tip, area);
+        // 傾き: 全画面出力の上では映像の中で決める。背景にしている画面の上では、その画面での傾きをそのまま使う
+        double target = onFull ? PointerRenderer.Angle(tip, area)
+            : PointerRenderer.Angle(new Point(m.X - d.Left, m.Y - d.Top), new Rect(0, 0, d.Width, d.Height));
         double current = pointerAngle ?? target;
         double angle = Math.Abs(target - current) < 0.1 ? target : current + (target - current) * 0.18;
         // マウスも傾きも変わっていなければ描き直さない
@@ -316,7 +331,11 @@ public sealed partial class OverlayController : IDisposable
     {
         // 字幕はキーボードと同じ高さ (ワイプの 1 つ上)
         var order = new List<IntPtr> { boardWindow.Hwnd, model.Outputs.WipeHwnd, keyboardWindow.Hwnd, model.Subtitles?.WindowHwnd ?? IntPtr.Zero, model.Outputs.FullHwnd };
+        // ツールバーだけにした操作ウィンドウは最前面にしているので、いちばん奥にする (全画面出力と同じ画面にあっても、全画面出力を隠さない)
+        if (model.State.Compact && Application.Current?.MainWindow is { Topmost: true } mw)
+            order.Insert(0, new System.Windows.Interop.WindowInteropHelper(mw).Handle);
         order.AddRange(annotations.Windows.Select(w => w.Hwnd));
+        order.Add(model.Zoom?.ScreenLensHwnd ?? IntPtr.Zero);   // 背景にしている画面に重ねる虫めがね (指し棒より奥)
         order.Add(pointerSurface.Hwnd);
         order.Add(model.Recording?.PanelHwnd ?? IntPtr.Zero);   // 録画停止のパネルはいちばん手前
         OverlayWindow.Arrange(order);

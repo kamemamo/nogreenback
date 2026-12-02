@@ -38,6 +38,8 @@
                 <TextBlock Width="64" VerticalAlignment="Center" Text="{Binding State.ElapsedText}"/>
                 <TextBlock Width="64" VerticalAlignment="Center" TextAlignment="Right" Margin="0,0,8,0"
                            Foreground="{StaticResource SubtleTextBrush}" Text="{Binding State.FpsText}"/>
+                <ToggleButton Style="{StaticResource PillToggle}" Content="{l:L 小さく}" IsChecked="{Binding State.Compact}"
+                              ToolTip="{l:L '操作ウィンドウをツールバーだけにして、ほかのウィンドウより手前に出します (全画面出力を出すと自動でこうなり、閉じると戻ります)。もう一度押すと元の大きさに戻ります'}"/>
                 <Button x:Name="HelpButton" Style="{StaticResource PillButton}" Padding="0" Width="26" Margin="0"
                         Content="?" FontWeight="Bold" Click="HelpButton_Click"
                         ToolTip="{l:L 'ショートカットと使い方 (Ctrl+/)'}"/>
@@ -104,10 +106,10 @@
             </WrapPanel>
         </DockPanel>
 
-        <Rectangle DockPanel.Dock="Top" Height="1" Fill="#DCDCE0"/>
+        <Rectangle DockPanel.Dock="Top" Height="1" Fill="#DCDCE0" x:Name="ToolbarSeparator"/>
 
-        <!-- ───── プレビュー（左）＋サイドバー（右） ───── -->
-        <Grid>
+        <!-- ───── プレビュー（左）＋サイドバー（右） ───── (「小さく」の間は隠す) -->
+        <Grid x:Name="BelowToolbar">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="1"/>
@@ -291,6 +293,8 @@
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource SliderValue}" Text="{Binding Settings.LensSize, StringFormat=P0}"/>
                         <Slider Minimum="0.15" Maximum="0.7" Value="{Binding Settings.LensSize}"/>
                     </DockPanel>
+                    <CheckBox Margin="0,4,0,0" Content="{l:L この PC の画面にも出す}" IsChecked="{Binding Settings.ZoomOnScreen}"
+                              ToolTip="{l:L '背景にしているこの PC の画面にも、虫めがねを出します (「全体」のときは、全画面出力に映っている範囲を枠で示します)。全画面出力には映りません'}"/>
 
                     <!-- 手書き -->
                     <TextBlock Style="{StaticResource SectionHeader}" Text="{l:L 手書き}"/>

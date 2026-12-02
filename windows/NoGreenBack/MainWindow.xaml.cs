@@ -26,7 +26,21 @@ public partial class MainWindow : Window
         model.State.FpsText = "— fps";
 
         PreviewHost.PixelSizeChanged += (hwnd, w, h) => model.Video.AttachPreview(hwnd, w, h);
-        StateChanged += (_, _) => model.Video.SetPreviewVisible(WindowState != WindowState.Minimized);
+        StateChanged += (_, _) => model.Video.SetPreviewVisible(WindowState != WindowState.Minimized && !model.State.Compact);
+
+        // 全画面出力を出したら、操作ウィンドウをツールバーだけにする (閉じたら元に戻す)。
+        // 画面を替えて出し直すときは FullScreen が変わらないので、そのまま
+        model.State.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AppState.FullScreen)) model.State.Compact = model.State.FullScreen;
+            else if (e.PropertyName == nameof(AppState.Compact)) SetCompact(model.State.Compact);
+        };
+        // ツールバーだけの間は、高さをツールバーに合わせたままにする (下の縁を引っぱると、WPF が合わせるのをやめるため)
+        SizeChanged += (_, _) =>
+        {
+            if (expandedBounds != null && SizeToContent != SizeToContent.Height)
+                Dispatcher.BeginInvoke(() => { if (expandedBounds != null) SizeToContent = SizeToContent.Height; });
+        };
 
         SourceInitialized += (_, _) =>
         {
@@ -66,6 +80,46 @@ public partial class MainWindow : Window
         {
             if (LongSideCombo.SelectedItem is ComboBoxItem { Tag: int v }) model.Settings.RecLongSide = v;
         };
+    }
+
+    /// ツールバーだけにする前の、操作ウィンドウの場所と大きさ (null なら元の大きさ)
+    Rect? expandedBounds;
+    bool expandedMaximized;
+
+    /// 操作ウィンドウをツールバーだけにする (on) か、元の大きさに戻す (SPEC.md 3 章「操作ウィンドウをツールバーだけにする」)。
+    /// ツールバーだけのときは、ほかのアプリを操作していても隠れないよう、最前面に出す
+    /// (全画面出力などより奥になるよう、OverlayController が重なり順をそろえる)。
+    /// 左上の角は動かさず、横幅はそのまま (変えられる)。高さはツールバーに合わせる (ボタンが折り返したら、その分高くなる)
+    void SetCompact(bool on)
+    {
+        if (on == (expandedBounds != null)) return;
+        if (on)
+        {
+            expandedMaximized = WindowState == WindowState.Maximized;
+            expandedBounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+            ToolbarSeparator.Visibility = Visibility.Collapsed;
+            BelowToolbar.Visibility = Visibility.Collapsed;
+            model.Video.SetPreviewVisible(false);
+            MinWidth = 320;
+            MinHeight = 0;
+            SizeToContent = SizeToContent.Height;
+            Topmost = true;
+        }
+        else
+        {
+            var b = expandedBounds!.Value;
+            expandedBounds = null;
+            SizeToContent = SizeToContent.Manual;
+            Topmost = false;
+            ToolbarSeparator.Visibility = Visibility.Visible;
+            BelowToolbar.Visibility = Visibility.Visible;
+            MinWidth = 900;
+            MinHeight = 560;
+            Left = b.Left; Top = b.Top; Width = b.Width; Height = b.Height;
+            if (expandedMaximized) WindowState = WindowState.Maximized;
+            model.Video.SetPreviewVisible(WindowState != WindowState.Minimized);
+        }
     }
 
     void ClearButton_Click(object sender, RoutedEventArgs e) => model.ClearDrawing();

@@ -20,6 +20,10 @@ public sealed partial class ZoomController : IDisposable
     readonly AppModel model;
     readonly DispatcherTimer timer;
     readonly WheelHook wheelHook;
+    readonly ScreenLensSurface screenLens;
+
+    /// 背景にしている画面に重ねる虫めがねのウィンドウ (重なり順のため)
+    public IntPtr ScreenLensHwnd => screenLens.Hwnd;
 
     /// 目指す倍率 (ホイールで変わる) と、いまの倍率 (目指す倍率になめらかに近づける)
     float target = 1, scale = 1;
@@ -34,6 +38,7 @@ public sealed partial class ZoomController : IDisposable
     {
         this.model = model;
         timer = new DispatcherTimer(TimeSpan.FromMilliseconds(1000.0 / 60), DispatcherPriority.Input, (_, _) => Tick(), Dispatcher.CurrentDispatcher);
+        screenLens = new ScreenLensSurface(model.Video);
 
         var dispatcher = Dispatcher.CurrentDispatcher;
         wheelHook = new WheelHook(delta => dispatcher.BeginInvoke(() => Wheel(delta)));
@@ -66,6 +71,9 @@ public sealed partial class ZoomController : IDisposable
                 break;
             case nameof(Settings.ZoomShape) or nameof(Settings.LensSize):
                 if (model.State.ZoomOn) Start();
+                break;
+            case nameof(Settings.ZoomOnScreen):
+                if (timer.IsEnabled) Tick();
                 break;
             case nameof(Settings.HotKeyModifiers):
                 wheelHook.Modifiers = s.HotKeyModifiers;
@@ -101,14 +109,49 @@ public sealed partial class ZoomController : IDisposable
             scale = 1;
             timer.Stop();
             model.Video.Zoom = null;
+            screenLens.Update(null);
             return;
         }
-        if (model.Video.BackgroundFrame is not { } frame) { model.Video.Zoom = null; return; }   // 背景がない
+        if (model.Video.BackgroundFrame is not { } frame)   // 背景がない
+        {
+            model.Video.Zoom = null;
+            screenLens.Update(null);
+            return;
+        }
         if (MouseCenter(frame) is { } p)
             center = center is { } c ? new Point(c.X + (p.X - c.X) * 0.35, c.Y + (p.Y - c.Y) * 0.35) : p;
         var cc = center ?? new Point(frame.X + frame.Width / 2, frame.Y + frame.Height / 2);
         var s = model.Settings;
-        model.Video.Zoom = new ZoomState(scale, (float)cc.X, (float)cc.Y, s.ZoomShape, (float)s.LensSize, appear);
+        var z = new ZoomState(scale, (float)cc.X, (float)cc.Y, s.ZoomShape, (float)s.LensSize, appear);
+        model.Video.Zoom = z;
+        screenLens.Update(ScreenLens(z, frame));
+    }
+
+    /// 背景にしている画面に重ねる絵 (8 章「この PC の画面にも出す」)。
+    /// 背景がこの PC の画面でないとき・全画面出力がその画面に出ているとき・「この PC の画面にも出す」を切ったときは null (出さない)
+    ScreenLensState? ScreenLens(ZoomState z, BackgroundFrame frame)
+    {
+        if (!model.Settings.ZoomOnScreen || model.Video.Canvas is not { } canvas || frame.Width <= 0 || frame.Height <= 0) return null;
+        if (model.Displays.Find(model.Video.Background.ScreenName) is not { } d) return null;
+        if (model.Outputs.FullDisplay?.Name == d.Name) return null;
+        // 合成した映像の座標 → その画面の画素 (背景の場所に、画面全体をそのまま縮めて置いている)
+        double kx = d.Width / frame.Width, ky = d.Height / frame.Height;
+        if (z.Lens)
+        {
+            // 大きさは全画面出力の虫めがねと同じ (背景のうち同じ範囲を囲む)
+            var (hw, hh) = Gpu.LensHalf(canvas.Width, canvas.Height, z.LensShape, z.LensSize);
+            return new ScreenLensState(d, true, z.Scale, z.LensShape, (float)Math.Round(hw * ky), (float)Math.Round(hh * ky),
+                (float)((z.CenterX - frame.X) * kx), (float)((z.CenterY - frame.Y) * ky), default, z.LensAppear);
+        }
+        // 全体: 拡大したあとの映像に入る範囲 (中心 c のまわりを z 倍すると、映像の 1/z の広さが見える) を、背景の場所で切る
+        if (z.Scale <= 1.01f) return null;
+        double s = z.Scale;
+        var seen = new Rect(z.CenterX - z.CenterX / s, z.CenterY - z.CenterY / s, canvas.Width / s, canvas.Height / s);
+        seen.Intersect(new Rect(frame.X, frame.Y, frame.Width, frame.Height));
+        if (seen.IsEmpty) return null;
+        var area = new System.Numerics.Vector4((float)((seen.X - frame.X) * kx), (float)((seen.Y - frame.Y) * ky),
+            (float)(seen.Width * kx), (float)(seen.Height * ky));
+        return new ScreenLensState(d, false, z.Scale, 0, 0, 0, 0, 0, area, z.LensAppear);
     }
 
     /// 拡大の中心にするマウスの位置 (合成した映像の座標)。
@@ -127,15 +170,33 @@ public sealed partial class ZoomController : IDisposable
             double tx = (d.Width - canvas.Width * sc) / 2, ty = (d.Height - canvas.Height * sc) / 2;
             p = new Point((m.X - d.Left - tx) / sc, (m.Y - d.Top - ty) / sc);
         }
-        else if (model.Video.Background.ScreenName == d.Name)
-        {
-            // 背景にしている画面は、画面全体をそのまま背景の場所に縮めて置いている
-            p = new Point(frame.X + (m.X - d.Left) / (double)d.Width * frame.Width,
-                          frame.Y + (m.Y - d.Top) / (double)d.Height * frame.Height);
-        }
+        else if (model.Video.Background.ScreenName == d.Name && CanvasFromBackground(model.Video, d, m.X, m.Y, zoomed: false) is { } b)
+            p = b;
         else return null;
         // 背景の外 (比率が違うときの黒い余り) を中心にすると、拡大したときに黒い所が出るので、背景の中に収める
         return new Point(Math.Clamp(p.X, frame.X, frame.X + frame.Width), Math.Clamp(p.Y, frame.Y, frame.Y + frame.Height));
+    }
+
+    /// 背景にしている画面 d の上の点 (画面全体の座標) を、合成した映像の座標に直す
+    /// (その画面全体を、背景を置いた場所にそのまま縮めて置いている)。背景がなければ null。
+    /// zoomed なら、拡大しているときに、その点が映像の中で実際に見えている場所に直す
+    /// (全体のときは拡大したあとの場所。虫めがねのときは、拡大したあとの場所が虫めがねの中に入る点だけ、その場所)
+    public static Point? CanvasFromBackground(Pipeline video, DisplayInfo d, double mx, double my, bool zoomed)
+    {
+        if (video.BackgroundFrame is not { } frame || d.Width <= 0 || d.Height <= 0) return null;
+        var p = new Point(frame.X + (mx - d.Left) / d.Width * frame.Width, frame.Y + (my - d.Top) / d.Height * frame.Height);
+        if (!zoomed || video.Zoom is not { } z) return p;
+        var q = new Point(z.CenterX + (p.X - z.CenterX) * z.Scale, z.CenterY + (p.Y - z.CenterY) * z.Scale);
+        if (!z.Lens) return z.Scale > 1.001f ? q : p;
+        // 虫めがねの大きさは、合成のときと同じ決め方 (出てくる途中は小さい)
+        if (z.LensAppear <= 0.01f || video.Canvas is not { } canvas || canvas.Height <= 0) return p;
+        double k = 0.8 + 0.2 * z.LensAppear;
+        double hh = Math.Round(canvas.Height * z.LensSize / 2);
+        double hw = z.LensShape == ZoomState.Rectangle ? Math.Round(hh * canvas.Width / canvas.Height) : hh;
+        hh *= k; hw *= k;
+        double dx = q.X - z.CenterX, dy = q.Y - z.CenterY;
+        bool inside = z.LensShape == ZoomState.Rectangle ? Math.Abs(dx) <= hw && Math.Abs(dy) <= hh : dx * dx + dy * dy <= hw * hw;
+        return inside ? q : p;
     }
 
     /// ホイールで倍率を変える (delta は Windows のホイールの量。1 目盛り 120、奥へ回すと正)。
@@ -164,6 +225,7 @@ public sealed partial class ZoomController : IDisposable
     {
         timer.Stop();
         wheelHook.Dispose();
+        screenLens.Dispose();
     }
 
     [StructLayout(LayoutKind.Sequential)]

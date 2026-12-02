@@ -39,3 +39,5 @@
 "よく間違える言葉を「間違い → 正しい」と 1 行ずつ書くと、字幕と字幕ファイルで置き換えます (例: ジオメトリー濃度 → ジオメトリーノード、ブレンダー → Blender)。→ は -> や = でも書けます。書いた内容は自動で残ります。ほかの PC や別の話題用に、ファイルに保存・読み込みもできます" = "Write commonly misheard words one per line as “wrong → right” and they are replaced in subtitles and subtitle files (e.g. ジオメトリー濃度 → ジオメトリーノード, ブレンダー → Blender). You can also use -> or = instead of →. What you write is kept automatically. You can save it to a file or load one, for other PCs or other topics.";
 "背景 (この PC の画面やキャプチャー機器など) の、マウスのまわりを大きくして出します。人物や字幕は大きくしません。%@ホイールで倍率を変えられます。Esc で元に戻ります" = "Magnifies the background (this PC's screen, a capture device and so on) around the mouse. The person and subtitles stay the same size. Turn %@wheel to change the zoom level. Press Esc to go back";
 "合成した映像を録画しています。押すと録画を止めます (%@R)" = "Recording the composited video. Press to stop recording (%@R)";
+"この PC の画面にも出す" = "Show on this PC's screen too";
+"背景にしているこの PC の画面にも、虫めがねを出します (「全体」のときは、全画面出力に映っている範囲を枠で示します)。全画面出力には映りません" = "Also shows the magnifier on this PC's screen used as the background (with \"Whole\", a frame shows the area in the full-screen output). It doesn't appear in the full-screen output";
