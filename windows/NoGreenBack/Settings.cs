@@ -89,11 +89,11 @@ public sealed class Settings : Observable
         get { int i = Array.IndexOf(Choices.ZoomLevels, ZoomLevel); return i < 0 ? 1 : i; }
         set { if (value >= 0) ZoomLevel = Choices.ZoomLevels[value]; }
     }
-    /// 拡大の形: 0 全体, 1 虫めがね (丸)
+    /// 拡大の形: 0 全体, 1 虫めがね (丸), 2 虫めがね (四角)
     int zoomShape;
-    [JsonPropertyName("zoomShape")] public int ZoomShape { get => zoomShape; set { if (Set(ref zoomShape, Math.Clamp(value, 0, 1))) Raise(nameof(IsLens)); } }
-    [JsonIgnore] public bool IsLens => ZoomShape == 1;
-    /// 虫めがねの丸の直径 (映像の高さに対する割合)
+    [JsonPropertyName("zoomShape")] public int ZoomShape { get => zoomShape; set { if (Set(ref zoomShape, value is >= 0 and <= 2 ? value : 0)) Raise(nameof(IsLens)); } }
+    [JsonIgnore] public bool IsLens => ZoomShape is 1 or 2;
+    /// 虫めがねの大きさ (丸は直径、四角は高さ。映像の高さに対する割合)
     double lensSize = 0.33;
     [JsonPropertyName("lensSize")] public double LensSize { get => lensSize; set => Set(ref lensSize, Math.Clamp(value, 0.15, 0.7)); }
 

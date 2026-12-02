@@ -21,6 +21,7 @@ struct ShaderParams
     public Vector4 Rect;    // 合成: 人物を置く四角 / 表示: 映像を置く四角 (どちらも左上原点の画素)
     public Vector4 P0;      // 合成: x 明るさの倍率, y マスクがある, z 左右反転, w 人物を出す / 表示: x 市松模様のます目の大きさ, y 市松模様を敷く
     public Vector4 P1;
+    public Vector4 P2;
 }
 
 public sealed class Gpu : IDisposable
@@ -34,11 +35,13 @@ public sealed class Gpu : IDisposable
     // PSImage: 画像 (プリマルチプライドα) を rect に置く。外は何もしない
     // PSSpout: Spout に送る映像を写す。p0.x が 1 なら上下反転、p0.y が 1 ならストレートα (rgb を α で割る)
     // PSOpaque: 背景映像を rect に不透明で置く (機器によってはαが 0 で届くので、αは使わない)。外は何もしない
-    // PSLens: 虫めがね。rect に置いた (拡大した) 背景を、p0.xy を中心とする半径 p0.z の丸の中だけに出す。
-    //         p0.w は出てくる途中の濃さ (0..1。丸は 80% から 100% に広がる)。p1 は x 白い輪の太さ, y 外側の線の太さ, z 影のぼかし, w 影のずれ。
+    // PSLens: 虫めがね。rect に置いた (拡大した) 背景を、p0.xy を中心とする丸か四角の中だけに出す。
+    //         丸は半径 p0.z。四角 (p2.y が 1) は横の半分 p0.z・縦の半分 p2.x の長方形 (角はとがらせる)。
+    //         p0.w は出てくる途中の濃さ (0..1。形は 80% から 100% に広がる)。p1 は x 白い輪の太さ, y 外側の線の太さ, z 影のぼかし, w 影のずれ。
     //         奥から: 影 (黒 0.55) → 外側の細い線 (灰 0.1, 0.6) → 拡大した背景 (届かない所は黒) → 白い輪
+    //         s は形の縁からの距離 (中は負)。四角は、縁と輪がとがった角になるよう、x と y の大きい方で測る
     const string Shaders = """
-        cbuffer Params : register(b0) { float4 rect; float4 p0; float4 p1; };
+        cbuffer Params : register(b0) { float4 rect; float4 p0; float4 p1; float4 p2; };
         Texture2D tex : register(t0);
         Texture2D maskTex : register(t1);
         SamplerState smp : register(s0);
@@ -95,20 +98,34 @@ public sealed class Gpu : IDisposable
         {
             float2 c = p0.xy;
             float k = 0.8 + 0.2 * saturate(p0.w);
-            float r = p0.z * k, w = p1.x * k, lw = p1.y * k, blur = max(p1.z * k, 1), off = p1.w * k;
-            float d = length(i.pos.xy - c);
-            float ds = length(i.pos.xy - c - float2(0, off));
-            float4 o = float4(0, 0, 0, 0.55 * (1 - smoothstep(r - blur, r + blur, ds)));
-            float la = 0.6 * saturate(lw * 0.5 + 0.5 - abs(d - (r + w)));
+            float w = p1.x * k, lw = p1.y * k, blur = max(p1.z * k, 1), off = p1.w * k;
+            float2 half2 = float2(p0.z, p2.y > 0.5 ? p2.x : p0.z) * k;
+            float2 v = i.pos.xy - c;
+            float2 vs = v - float2(0, off);
+            float s, ss;
+            if (p2.y > 0.5)
+            {
+                float2 e = abs(v) - half2;
+                s = max(e.x, e.y);
+                float2 es = abs(vs) - half2;
+                ss = length(max(es, 0)) + min(max(es.x, es.y), 0);
+            }
+            else
+            {
+                s = length(v) - half2.x;
+                ss = length(vs) - half2.x;
+            }
+            float4 o = float4(0, 0, 0, 0.55 * (1 - smoothstep(-blur, blur, ss)));
+            float la = 0.6 * saturate(lw * 0.5 + 0.5 - abs(s - w));
             o = float4(0.1, 0.1, 0.1, 1) * la + o * (1 - la);
-            float ca = saturate(r + w * 0.5 - d);
+            float ca = saturate(w * 0.5 - s);
             if (ca > 0)
             {
                 float2 q = (i.pos.xy - rect.xy) / rect.zw;
                 float3 rgb = (any(q < 0) || any(q > 1)) ? float3(0, 0, 0) : tex.Sample(smp, q).rgb;
                 o = float4(rgb, 1) * ca + o * (1 - ca);
             }
-            float ra = saturate(min(d - r + 0.5, r + w - d + 0.5));
+            float ra = saturate(min(s + 0.5, w - s + 0.5));
             o = float4(1, 1, 1, 1) * ra + o * (1 - ra);
             return o * saturate(p0.w);
         }
@@ -253,16 +270,22 @@ public sealed class Gpu : IDisposable
             Draw(psOpaque, background.Srv, new ShaderParams { Rect = rect });
         }
         if (board > 0) Draw(psFill, null, new ShaderParams { P1 = new Vector4(board, board, board, board) });
-        // 虫めがね: 板より手前 (丸の中は板で薄くしない)、人物より奥
+        // 虫めがね: 板より手前 (中は板で薄くしない)、人物より奥
         if (lensRect is { } lr && zoom is { } lz && lz.LensAppear > 0.01f)
         {
-            float r = MathF.Round(canvasH * lz.LensSize / 2);
-            float ring = Math.Max(3, r * 0.035f);
+            // 丸は直径、四角は高さが「虫めがねの大きさ」。四角の横幅は、合成した映像と同じ縦横比にする
+            bool square = lz.LensShape == ZoomState.Rectangle;
+            float hh = MathF.Round(canvasH * lz.LensSize / 2);
+            float hw = square ? MathF.Round(hh * canvasW / canvasH) : hh;
+            // 輪の太さと影は、丸の半径・四角の高さの半分で決める
+            float b = Math.Min(hw, hh);
+            float ring = Math.Max(3, b * 0.035f);
             Draw(psLens, background!.Srv, new ShaderParams
             {
                 Rect = lr,
-                P0 = new Vector4(lz.CenterX, lz.CenterY, r, lz.LensAppear),
-                P1 = new Vector4(ring, Math.Max(1, ring * 0.3f), r * 0.08f, r * 0.03f),
+                P0 = new Vector4(lz.CenterX, lz.CenterY, hw, lz.LensAppear),
+                P1 = new Vector4(ring, Math.Max(1, ring * 0.3f), b * 0.08f, b * 0.03f),
+                P2 = new Vector4(hh, square ? 1 : 0, 0, 0),
             });
         }
         Context.PSSetShaderResource(1, hasMask ? maskSrv! : null!);
