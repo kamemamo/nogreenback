@@ -21,8 +21,14 @@ public sealed record CanvasInfo(int Width, int Height, double PersonX, double Pe
     int CameraWidth, int CameraHeight);
 
 /// 背景の拡大のようす (合成した映像の座標)。Scale は倍率 (1 なら元の大きさ)、(CenterX, CenterY) は動かさない中心。
-/// Lens なら虫めがね (LensSize は丸の直径の、映像の高さに対する割合。LensAppear は出てくる途中の濃さ 0〜1)
-public sealed record ZoomState(float Scale, float CenterX, float CenterY, bool Lens, float LensSize, float LensAppear);
+/// LensShape は拡大の形 (設定の zoomShape と同じ。0 全体, 1 虫めがね (丸), 2 虫めがね (四角))。
+/// LensSize は丸の直径・四角の高さの、映像の高さに対する割合。LensAppear は虫めがねの出てくる途中の濃さ 0〜1
+public sealed record ZoomState(float Scale, float CenterX, float CenterY, int LensShape, float LensSize, float LensAppear)
+{
+    public const int Circle = 1, Rectangle = 2;
+    /// 虫めがね (丸か四角) のとき
+    public bool Lens => LensShape is Circle or Rectangle;
+}
 
 /// 背景映像を置いた場所 (合成した映像の座標。拡大する前)
 public sealed record BackgroundFrame(double X, double Y, double Width, double Height);

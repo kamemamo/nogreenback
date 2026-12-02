@@ -274,9 +274,10 @@
                     <DockPanel Style="{StaticResource Row}">
                         <TextBlock Style="{StaticResource RowLabel}" Text="{l:L 拡大の形}"/>
                         <ComboBox SelectedIndex="{Binding Settings.ZoomShape}"
-                                  ToolTip="{l:L '全体: 背景全体を拡大します / 虫めがね: マウスのまわりだけを丸の中で拡大して、丸の外は元のまま出します'}">
+                                  ToolTip="{l:L '全体: 背景全体を拡大します / 虫めがね: マウスのまわりだけを丸か四角 (映像と同じ縦横比) の中で拡大して、外は元のまま出します'}">
                             <ComboBoxItem Content="{l:L 全体}"/>
                             <ComboBoxItem Content="{l:L 虫めがね（丸）}"/>
+                            <ComboBoxItem Content="{l:L 虫めがね（四角）}"/>
                         </ComboBox>
                     </DockPanel>
                     <DockPanel Style="{StaticResource Row}">
@@ -285,7 +286,7 @@
                                   ToolTip="{l:L 「拡大」を押したときの倍率}"/>
                     </DockPanel>
                     <DockPanel Style="{StaticResource Row}" IsEnabled="{Binding Settings.IsLens}"
-                               ToolTip="{l:L '虫めがねの丸の大きさ (映像の高さに対する直径)'}">
+                               ToolTip="{l:L '虫めがねの大きさ (丸は直径、四角は高さ。映像の高さに対する割合)'}">
                         <TextBlock Style="{StaticResource RowLabel}" Text="{l:L 虫めがねの大きさ}"/>
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource SliderValue}" Text="{Binding Settings.LensSize, StringFormat=P0}"/>
                         <Slider Minimum="0.15" Maximum="0.7" Value="{Binding Settings.LensSize}"/>

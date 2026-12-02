@@ -108,7 +108,7 @@ public sealed partial class ZoomController : IDisposable
             center = center is { } c ? new Point(c.X + (p.X - c.X) * 0.35, c.Y + (p.Y - c.Y) * 0.35) : p;
         var cc = center ?? new Point(frame.X + frame.Width / 2, frame.Y + frame.Height / 2);
         var s = model.Settings;
-        model.Video.Zoom = new ZoomState(scale, (float)cc.X, (float)cc.Y, s.IsLens, (float)s.LensSize, appear);
+        model.Video.Zoom = new ZoomState(scale, (float)cc.X, (float)cc.Y, s.ZoomShape, (float)s.LensSize, appear);
     }
 
     /// 拡大の中心にするマウスの位置 (合成した映像の座標)。
