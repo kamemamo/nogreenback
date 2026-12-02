@@ -36,7 +36,8 @@ The first build clones Syphon-Framework into `vendor/` and builds it. To support
 
 ## The window
 
-- **Toolbar**: only what you use while presenting — Person, Full Screen, PiP, Subtitles (and the subtitle settings button), Draw, Pen Lock, Whiteboard, Clear, Keyboard, Pointer, Zoom, ATEM inputs, ● Record, the frame rate, and ? (shortcuts and tips). Toggles are colored while on (red while recording).
+- **Toolbar**: only what you use while presenting — Person, Full Screen, PiP, Subtitles (and the subtitle settings button), Draw, Pen Lock, Whiteboard, Clear, Keyboard, Pointer, Zoom, ATEM inputs, ● Record, the frame rate, Compact, and ? (shortcuts and tips). Toggles are colored while on (red while recording).
+- **Toolbar only during full screen**: when you turn on **Full Screen**, this control window shrinks to just the toolbar and stays in front of other apps. With the full-screen output on an external monitor, you can use other apps on your Mac's own screen and still press the buttons. It goes back to its usual size when you close the full-screen output. Press **Compact** to shrink or restore it at any time.
 - **Left**: preview (transparent areas show a checkerboard).
 - **Right sidebar**: settings grouped by Camera, Cut-out Tuning, Person Position and Size, Background and Full-Screen Output, Draw, Keyboard, Recording, External Audio and ATEM Switcher.
 - **Shortcuts**: the ? button, Help > Keyboard Shortcuts, or ⌘/.
@@ -116,6 +117,7 @@ Turn on **Pointer** (⌃⌥⌘ L) to point at the mouse position with a pointer 
 
 - The stick has a fixed length and always comes from the lower right of the arrow. It tilts a little more toward the left of the screen and follows smoothly. Near the bottom and right edges it turns to stay on screen, always staying to the lower right of the arrow (it never swings up or to the left). In the lower-right corner, part of the stick simply goes off screen (the tip still points where you want).
 - It's drawn directly on screen (and recorded). Over the full-screen output it's drawn inside the composited video, so you can point at another computer's screen too.
+- When your Mac's screen is the background, pointing on that screen shows the pointer **on both your Mac's screen and the full-screen output** (also in the preview, Syphon and "Composited video" recordings). Use it when the full-screen output is on an external monitor and you work on your Mac's own screen. While zoomed, the pointer in the full-screen output points at the same spot in the magnified background (with a magnifier, inside the magnifier when the spot is in it).
 
 ### Zoom
 
@@ -131,6 +133,8 @@ Press **Zoom** in the toolbar to magnify the background (your Mac's screen, an i
 - Hold ⌃⌥⌘ and turn the mouse wheel to change the zoom level between 1× and 8× (works while another app is in front). Turn the wheel away from you to zoom in and toward you to zoom out. Turning it away while not zoomed starts zooming, and going back to 1× stops it. Over the full-screen output, the wheel alone works.
 - While zoomed, press **Esc** to go back (works while another app is in front; other apps don't get Esc in the meantime). Pressing **Zoom** again also goes back.
 - When your Mac's screen is the background, it's captured in more detail while zoomed, so text stays sharp.
+- When your Mac's screen is the background, **the magnifier also shows on that Mac screen**. If you show the full-screen output on an external monitor and work on your Mac's own screen, you can see what's being magnified right there (it doesn't show when the full-screen output is on that same screen). With "Whole", a frame shows the area currently on the external monitor. The magnifier and frame on your Mac's screen don't appear on the external monitor, in Syphon or in recordings. To turn this off, uncheck "Show on the Mac screen too" in the sidebar.
+  - The magnifier also shows the mouse pointer enlarged, so you'll see two pointers on top of each other. When you move quickly, the enlarged one trails slightly behind.
 - No special permission is needed.
 
 ### Screen recording

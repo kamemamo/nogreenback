@@ -228,3 +228,7 @@
 "虫めがねの大きさ (丸は直径、四角は高さ。映像の高さに対する割合)" = "Magnifier size (the circle's diameter or the rectangle's height, relative to the video height)";
 "拡大の形" = "Zoom style";
 "虫めがねの大きさ" = "Magnifier size";
+"Mac の画面にも出す" = "Show on the Mac screen too";
+"小さく" = "Compact";
+"操作ウィンドウをツールバーだけにして、ほかのウィンドウより手前に出します (全画面出力を出すと自動でこうなり、閉じると戻ります)。もう一度押すと元の大きさに戻ります" = "Shrinks this window to just the toolbar and keeps it in front of other windows (this happens automatically when you show the full-screen output, and it goes back when you close it). Press again to restore the usual size";
+"背景にしている Mac の画面にも、虫めがねを出します (「全体」のときは、全画面出力に映っている範囲を枠で示します)。全画面出力には映りません" = "Also shows the magnifier on the Mac screen used as the background (with \"Whole\", a frame shows the area in the full-screen output). It doesn't appear in the full-screen output";

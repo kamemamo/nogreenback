@@ -1167,6 +1167,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         set { UserDefaults.standard.set(newValue, forKey: "lensSize") }
     }
     var lensSizeSlider = NSSlider()
+    /// 背景にしている Mac の画面にも、虫めがね (「全体」のときは映っている範囲の枠) を出すか
+    var zoomOnMacScreen: Bool {
+        get { UserDefaults.standard.object(forKey: "zoomOnMacScreen") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "zoomOnMacScreen") }
+    }
+    /// Mac の画面に重ねる虫めがねの層 (初めて使うときに作る)
+    var screenLens: ScreenLensWindow?
     /// 虫めがねの出てくる途中の濃さ (0〜1。拡大している間は 1 に、やめたら 0 になめらかに近づける)
     var lensAppear: CGFloat = 0
     /// 拡大しているか (「拡大」のボタンがオン)
@@ -1333,6 +1340,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     var bgPopup = NSPopUpButton()
     var bgDevices: [AVCaptureDevice] = []
     var outputCheck = NSButton()
+    /// 操作ウィンドウをツールバーだけにするボタン (全画面出力を出すと自動でオン、閉じるとオフ)
+    var compactButton = NSButton()
+    /// ツールバーの下 (プレビューと設定)。ツールバーだけにするときに隠す
+    var belowToolbar: [NSView] = []
+    /// ツールバーだけにする前の、操作ウィンドウの場所と大きさ (戻すときに使う)
+    var expandedFrame: NSRect?
     var outputScreenPopup = NSPopUpButton()
     var aspectPopup = NSPopUpButton()
     /// 合成した映像の比率を「出す画面」に合わせるか (オフならカメラの比率のまま)
@@ -1834,6 +1847,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
                                   target: self, action: #selector(lensSizeChanged(_:)))
         lensSizeSlider.toolTip = L("虫めがねの大きさ (丸は直径、四角は高さ。映像の高さに対する割合)")
         lensSizeSlider.isEnabled = zoomShape == 1 || zoomShape == 2
+        let zoomOnMacCheck = NSButton(checkboxWithTitle: L("Mac の画面にも出す"), target: self,
+                                      action: #selector(zoomOnMacScreenChanged(_:)))
+        zoomOnMacCheck.state = zoomOnMacScreen ? .on : .off
+        zoomOnMacCheck.toolTip = L("背景にしている Mac の画面にも、虫めがねを出します (「全体」のときは、全画面出力に映っている範囲を枠で示します)。全画面出力には映りません")
         installZoomWheel()
         KeyboardRenderer.layout = keyboardLayout
         let keyboardLayoutPopup = NSPopUpButton()
@@ -1926,10 +1943,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         }
 
         // 上部: 本番中に触るボタンだけを並べる (オンのときは色が付く)
+        compactButton = toolbarToggle(L("小さく"), #selector(compactToggled(_:)))
+        compactButton.toolTip = L("操作ウィンドウをツールバーだけにして、ほかのウィンドウより手前に出します (全画面出力を出すと自動でこうなり、閉じると戻ります)。もう一度押すと元の大きさに戻ります")
         let toolbar = NSStackView(views: [
             personButton, outputCheck, overlayCheck, subtitleButton, termsButton, toolbarSeparator(),
             annotationCheck, penButton, whiteboardButton, clearButton, keyboardButton, pointerButton, zoomButton, atemToolbarGroup, NSView(),
-            recordButton, recordLabel, fpsLabel, helpButton,
+            recordButton, recordLabel, fpsLabel, compactButton, helpButton,
         ])
         toolbar.orientation = .horizontal
         toolbar.spacing = 8
@@ -2009,7 +2028,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             sectionHeader(L("背景と全画面出力")),
             sideGrid([(L("背景映像"), bgPopup), (L("出す画面"), outputScreenPopup), (L("映像の比率"), aspectPopup),
                       (L("拡大の形"), zoomShapePopup), (L("拡大の倍率"), zoomPopup),
-                      (L("虫めがねの大きさ"), lensSizeSlider)]),
+                      (L("虫めがねの大きさ"), lensSizeSlider), ("", zoomOnMacCheck)]),
             sectionHeader(L("手書き")),
             sideGrid([(L("描くキー"), keyPopup), (L("色"), penRow), (L("太さ"), widthSlider),
                       (L("ボードの濃さ"), boardSlider)]),
@@ -2085,6 +2104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             v.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         }
         main.setContentHuggingPriority(.defaultLow, for: .vertical)
+        belowToolbar = [separator, main]
         window.contentView = root
         // 画面に重ねた表示が残っていても、メインウィンドウを閉じたら終了する
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
@@ -2463,6 +2483,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
 
     func setOutputVisible(_ on: Bool) {
         outputCheck.state = on ? .on : .off
+        // 全画面出力を出したら、操作ウィンドウをツールバーだけにする (閉じたら元に戻す)。
+        // 画面を替えて出し直すときは、そのまま
+        if on, outputWindow == nil { setCompact(true) }
+        if !on, outputWindow != nil { setCompact(false) }
         if on {
             outputWindow?.orderOut(nil)
             let w = OutputWindow(processor: processor, screen: outputScreen)
@@ -2483,6 +2507,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         updateRecordedWindows()
         updateDrawableScreens()
         refreshAnnotationImage()
+    }
+
+    @objc func compactToggled(_ sender: NSButton) { setCompact(sender.state == .on) }
+
+    /// 操作ウィンドウをツールバーだけにする (on) か、元の大きさに戻す。
+    /// ツールバーだけのときは、ほかのアプリを操作していても隠れないよう、ほかのウィンドウより手前に出す
+    /// (このアプリのウィンドウは画面の取り込みから外しているので、背景・全画面出力には映らない)
+    func setCompact(_ on: Bool) {
+        compactButton.state = on ? .on : .off
+        guard on != (expandedFrame != nil), let content = window.contentView else { return }
+        if on {
+            expandedFrame = window.frame
+            belowToolbar.forEach { $0.isHidden = true }
+            content.layoutSubtreeIfNeeded()
+            let size = content.fittingSize
+            window.contentMinSize = NSSize(width: size.width, height: size.height)
+            window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: size.height)
+            // 左上の角はそのままにして縮める
+            var f = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+            f.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - f.height)
+            window.setFrame(f, display: true, animate: false)
+            window.level = .floating
+        } else {
+            belowToolbar.forEach { $0.isHidden = false }
+            window.contentMinSize = NSSize(width: 900, height: 560)
+            window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            window.level = .normal
+            if let f = expandedFrame { window.setFrame(f, display: true, animate: false) }
+            expandedFrame = nil
+        }
     }
 
     /// 全画面出力を出している間は、手書きで描ける画面を全画面出力と録画している画面だけにする
@@ -2665,6 +2719,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         let target = PointerRenderer.angle(tip: tip, in: area)
         let current = pointerAngle ?? target
         let angle = abs(target - current) < 0.1 ? target : current + (target - current) * 0.18
+        // 背景にしている画面の上なら、合成した映像の中にも同じ指し棒を描く (全画面出力・Syphon・録画にも出す)。
+        // 拡大しているとマウスが止まっていても映像の中の場所が変わるので、毎回直す
+        let onBackground = !onOutput && processor.background.screenName == screen.localizedName
+        if onBackground {
+            processor.pointer = canvasPoint(fromBackground: m, on: screen, zoomed: true).map { ($0, angle) }
+        }
         // マウスも傾きも変わっていなければ描き直さない
         guard m != lastPointerLocation || angle != pointerAngle else { return }
         lastPointerLocation = m
@@ -2675,10 +2735,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             pointerWindow.orderOut(nil)
             processor.pointer = (tip, angle)
         } else {
-            processor.pointer = nil
+            if !onBackground { processor.pointer = nil }
             pointerWindow.show(on: screen, from: PointerRenderer.base(tip: tip, angle: angle, in: area), to: tip)
         }
         if pointerWindow.isVisible != wasVisible { updateRecordedWindows() }
+    }
+
+    /// 背景にしている画面の上の点 (画面全体の座標) を、合成した映像の座標に直す
+    /// (その画面全体を、背景を置いた場所にそのまま縮めて置いている)。背景がなければ nil。
+    /// zoomed なら、拡大しているときに、その点が映像の中で実際に見えている場所に直す
+    /// (全体のときは拡大したあとの場所。虫めがねのときは、虫めがねの中に入る点だけ拡大したあとの場所)
+    func canvasPoint(fromBackground m: CGPoint, on screen: NSScreen, zoomed: Bool) -> CGPoint? {
+        guard let frame = processor.backgroundFrame else { return nil }
+        let sf = screen.frame
+        let p = CGPoint(x: frame.minX + (m.x - sf.minX) / sf.width * frame.width,
+                        y: frame.minY + (m.y - sf.minY) / sf.height * frame.height)
+        guard zoomed, let z = processor.zoom else { return p }
+        let c = z.center
+        let q = CGPoint(x: c.x + (p.x - c.x) * z.scale, y: c.y + (p.y - c.y) * z.scale)
+        guard let l = z.lens else { return z.scale > 1.001 ? q : p }
+        // 虫めがねの大きさは、合成のときと同じ決め方 (出てくる途中は小さい)
+        guard l.appear > 0.01, let canvas = processor.canvasSize, canvas.height > 0 else { return p }
+        let k = 0.8 + 0.2 * l.appear
+        let r = (canvas.height * l.size / 2).rounded()
+        let hh = r * k
+        let hw = (l.shape == .circle ? r : (r * canvas.width / canvas.height).rounded()) * k
+        let dx = q.x - c.x, dy = q.y - c.y
+        let inside = l.shape == .circle ? dx * dx + dy * dy <= hw * hw : abs(dx) <= hw && abs(dy) <= hh
+        return inside ? q : p
     }
 
     /// 全画面出力の画面の上の点 (画面全体の座標) を、合成した映像の座標に直す。
@@ -2704,6 +2788,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         zoomShape = sender.indexOfSelectedItem
         lensSizeSlider.isEnabled = zoomShape == 1 || zoomShape == 2
         if zoomOn { startZoomTimer() }
+    }
+
+    @objc func zoomOnMacScreenChanged(_ sender: NSButton) {
+        zoomOnMacScreen = sender.state == .on
+        if zoomOnMacScreen { if zoomTimer != nil { zoomTick() } } else { screenLens?.hide() }
     }
 
     @objc func lensSizeChanged(_ sender: NSSlider) {
@@ -2752,9 +2841,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
             zoomTimer = nil
             processor.zoom = nil
             processor.background.screenFullResolution = false
+            screenLens?.hide()
             return
         }
-        guard let frame = processor.backgroundFrame else { processor.zoom = nil; return }   // 背景がない
+        guard let frame = processor.backgroundFrame else {   // 背景がない
+            processor.zoom = nil
+            screenLens?.hide()
+            return
+        }
         if let target = zoomMouseCenter(in: frame) {
             zoomCenter = zoomCenter.map {
                 CGPoint(x: $0.x + (target.x - $0.x) * 0.35, y: $0.y + (target.y - $0.y) * 0.35)
@@ -2763,6 +2857,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         processor.zoom = ZoomState(scale: zoomScale, center: zoomCenter ?? CGPoint(x: frame.midX, y: frame.midY),
                                    lens: zoomShape == 1 ? (.circle, CGFloat(lensSize), lensAppear)
                                        : zoomShape == 2 ? (.rect, CGFloat(lensSize), lensAppear) : nil)
+        updateScreenLens()
+    }
+
+    /// 背景にしている Mac の画面に、虫めがね (「全体」のときは全画面出力に映っている範囲の枠) を重ねる。
+    /// 背景が Mac の画面でないとき・全画面出力がその画面に出ているとき・「Mac の画面にも出す」が切ってあるときは出さない
+    func updateScreenLens() {
+        guard zoomOnMacScreen, let z = processor.zoom, let frame = processor.backgroundFrame,
+              let canvas = processor.canvasSize, frame.width > 0, frame.height > 0, canvas.height > 0,
+              let name = processor.background.screenName,
+              let screen = NSScreen.screens.first(where: { $0.localizedName == name }),
+              !(outputWindow != nil && screen == outputScreen) else { screenLens?.hide(); return }
+        // 合成した映像の座標 → その画面の画素 (背景の場所に、画面全体をそのまま縮めて置いている)
+        let px = screen.backingScaleFactor
+        let sf = screen.frame
+        let kx = sf.width * px / frame.width, ky = sf.height * px / frame.height
+        func onScreen(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - frame.minX) * kx, y: (p.y - frame.minY) * ky) }
+        let content: ScreenLensFrame.Content
+        let appear: CGFloat
+        if let l = z.lens {
+            // 大きさは全画面出力の虫めがねと同じ (背景のうち同じ範囲を囲む)
+            let hh = (canvas.height * l.size / 2).rounded()
+            let hw = l.shape == .circle ? hh : (hh * canvas.width / canvas.height).rounded()
+            let half = CGSize(width: (hw * ky).rounded(), height: (hh * ky).rounded())
+            // マウスがこの画面にあるときは、マウスにぴったり合わせる (なめらかに寄せる動きを入れない)
+            let m = NSEvent.mouseLocation
+            let center = NSMouseInRect(m, sf, false)
+                ? CGPoint(x: (m.x - sf.minX) * px, y: (m.y - sf.minY) * px)
+                : onScreen(z.center)
+            content = .lens(center: center, scale: z.scale, shape: l.shape, half: half)
+            appear = l.appear
+        } else {
+            // 全体: 拡大したあとの映像に入る範囲 (中心 c のまわりを z 倍すると、映像の 1/z の広さが見える)
+            guard z.scale > 1.01 else { screenLens?.hide(); return }
+            let c = z.center, s = z.scale
+            let seen = CGRect(x: c.x - c.x / s, y: c.y - c.y / s, width: canvas.width / s, height: canvas.height / s)
+                .intersection(frame)
+            guard !seen.isNull else { screenLens?.hide(); return }
+            let a = onScreen(seen.origin), b = onScreen(CGPoint(x: seen.maxX, y: seen.maxY))
+            content = .area(CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y))
+            appear = lensAppear
+        }
+        if screenLens == nil { screenLens = ScreenLensWindow(processor: processor) }
+        screenLens?.show(ScreenLensFrame(content: content, appear: appear), on: screen)
     }
 
     /// 拡大の中心にするマウスの位置 (合成した映像の座標)。
@@ -2774,11 +2911,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         if outputWindow != nil, screen == outputScreen {
             guard let c = canvasPoint(fromOutput: m, on: screen) else { return nil }
             p = c
-        } else if let name = processor.background.screenName, screen.localizedName == name {
-            // 背景にしている画面は、画面全体をそのまま背景の場所に縮めて置いている
-            let sf = screen.frame
-            p = CGPoint(x: frame.minX + (m.x - sf.minX) / sf.width * frame.width,
-                        y: frame.minY + (m.y - sf.minY) / sf.height * frame.height)
+        } else if let name = processor.background.screenName, screen.localizedName == name,
+                  let b = canvasPoint(fromBackground: m, on: screen, zoomed: false) {
+            p = b
         } else {
             return nil
         }
