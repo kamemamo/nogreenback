@@ -80,6 +80,7 @@ NoGreenBack の紹介を、note の連載 10 本に分けた下書きです。
 - `04-keyboard.png` … 第 4 回。キーボードの絵で ⌘C が光っているところ
 - `04-pointer.png` … 第 4 回。指し棒で指しているところ
 - `04-streamdeck.png` … 第 4 回。Stream Deck のボタンの並べ方（ご本人の画像。人は映っていません）
+- `05-subtitle.png` … 第 5 回。スライドの下に字幕が出ているところ（Mac の読み上げの声を、マイクで拾って字幕にしたもの）
 - `09-whole-before.png` / `09-whole-after.png` … 第 9 回。拡大する前と、「全体」で 2 倍にした全画面出力
 - `09-lens-round.png` / `09-lens-square.png` … 第 9 回。虫めがね（丸・四角）の全画面出力
 - `09-local-lens.png` … 第 9 回。手元の画面に出た虫めがね（四角）
