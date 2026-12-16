@@ -1,14 +1,17 @@
 // 写真に映っている人を、黒い人型に塗りつぶす（note に載せる画像で、顔を出さないため）。
 // 人の形は、アプリと同じ Apple の人物認識（Vision）で取り出す。
-// 使い方: swift drafts/images/silhouette.swift 元の画像 書き出す画像.png [--rect x,y,幅,高さ ...]
+// 使い方: swift drafts/images/silhouette.swift 元の画像 書き出す画像.png [--rect x,y,幅,高さ ...] [--outline]
 //   --rect … 人が小さく映っていて見つからないときに、人のまわりの範囲（左上が原点、画素）を指定する。
 //            その範囲を切り出して、もう一度人物認識にかけ、画像全体の結果と合わせる。何回でも書ける。
+//   --outline … 黒い人型のまわりに、細い白いふちを付ける。人が黒い所に重なっていて、人型が見えなくなるときに使う。
 import AppKit
 import Vision
 import CoreImage
 
 var args = Array(CommandLine.arguments.dropFirst())
 var rects: [CGRect] = []
+let outline = args.contains("--outline")
+args.removeAll { $0 == "--outline" }
 while let i = args.firstIndex(of: "--rect"), i + 1 < args.count {
     let v = args[i + 1].split(separator: ",").compactMap { Double($0) }
     guard v.count == 4 else { print("--rect は x,y,幅,高さ で書きます"); exit(1) }
@@ -16,7 +19,7 @@ while let i = args.firstIndex(of: "--rect"), i + 1 < args.count {
     args.removeSubrange(i...(i + 1))
 }
 guard args.count == 2 else {
-    print("使い方: swift silhouette.swift 元の画像 書き出す画像.png [--rect x,y,幅,高さ ...]")
+    print("使い方: swift silhouette.swift 元の画像 書き出す画像.png [--rect x,y,幅,高さ ...] [--outline]")
     exit(1)
 }
 guard let src = CIImage(contentsOf: URL(fileURLWithPath: args[0])) else {
@@ -60,10 +63,21 @@ mask = mask.applyingFilter("CIColorMatrix", parameters: [
 ]).applyingFilter("CIColorClamp")
 
 let black = CIImage(color: .black).cropped(to: src.extent)
-let out = black.applyingFilter("CIBlendWithMask", parameters: [
+var out = black.applyingFilter("CIBlendWithMask", parameters: [
     kCIInputBackgroundImageKey: src,
     kCIInputMaskImageKey: mask,
 ])
+if outline {
+    // 人型を少し広げたものから人型を引いて、まわりの細い輪だけを白く塗る
+    let width = max(2, src.extent.width / 300)
+    let outer = mask.applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: width]).cropped(to: src.extent)
+    let ring = mask.applyingFilter("CISubtractBlendMode", parameters: [kCIInputBackgroundImageKey: outer]).cropped(to: src.extent)
+    let white = CIImage(color: .white).cropped(to: src.extent)
+    out = white.applyingFilter("CIBlendWithMask", parameters: [
+        kCIInputBackgroundImageKey: out,
+        kCIInputMaskImageKey: ring,
+    ])
+}
 
 let ctx = CIContext()
 let cs = CGColorSpace(name: CGColorSpace.sRGB)!

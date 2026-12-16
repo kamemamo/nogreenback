@@ -95,6 +95,9 @@ note に載せる画像に人が映っているときは、顔が見えないよ
 - `01-screenshot.png` … 第 1 回の画像。`docs/images/screenshot.jpg` の人物を黒く塗ったもの
 - `01-app.png` … 第 1 回の画像。`docs/images/sns-app-1.7.jpg` の人物を黒く塗ったもの
 - `03-output.png` … 第 3 回の画像。`docs/images/sns-output.jpg` の人物を黒く塗ったもの
+- `03-podium.png` … 第 3 回の画像。ご本人が撮った教室の教卓の写真で、奥の 6 人を黒く塗ったもの。4 人は `--rect` で人物認識にかけ、端で切れていた 2 人は認識できなかったので、黒い楕円と角の丸い四角を手で重ねて塗った
+- `03-iphone.png` … 第 3 回の画像。iPhone の画面を背景にしたプレビュー（2026-12-16 に、ご本人が出していた画面を撮ったもの）。人物が黒い余白に重なっていて、黒い人型だけでは見えないので、`--outline` で白いふちを付けた。天気のウィジェットの地名は、ウィジェットと同じ色で塗って隠した
+- 人が黒い所に重なっていて、黒い人型が見えなくなるときは、`--outline` を付けると、まわりに細い白いふちが付きます。
 - 人が小さく映っていて見つからないときは、`--rect x,y,幅,高さ`（左上が原点）で人のまわりを指定します。第 1 回の 2 枚は、こう作りました。
   - `swift drafts/images/silhouette.swift docs/images/screenshot.jpg drafts/images/01-screenshot.png --rect 650,550,600,420 --rect 780,780,420,190 --rect 860,860,300,105`
   - `swift drafts/images/silhouette.swift docs/images/sns-app-1.7.jpg drafts/images/01-app.png --rect 560,480,280,210`
