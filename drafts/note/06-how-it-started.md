@@ -2,7 +2,7 @@
 題名（案）: 作り始めたきっかけと、最初の 1 週間 ― Claude と作った NoGreenBack
 連載: NoGreenBack をつくる（C-1 / 全 10 回）
 見出し画像: アプリのアイコン（Icons/AppIcon.png）か、1.0 のころの画面
-ハッシュタグ: #ClaudeCode #Claude #個人開発 #Mac #オンライン授業
+ハッシュタグ: #NoGreenBack #ClaudeCode #Claude #個人開発 #開発秘話 #OBS #Syphon
 -->
 
 # 作り始めたきっかけと、最初の 1 週間 ― Claude と作った NoGreenBack

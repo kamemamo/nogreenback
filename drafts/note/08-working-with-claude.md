@@ -2,7 +2,7 @@
 題名（案）: Claude と一緒に作るときの「約束」
 連載: NoGreenBack をつくる（C-3 / 全 10 回）
 見出し画像: CLAUDE.md を開いた画面（撮るもの。個人の情報が映らないように）
-ハッシュタグ: #ClaudeCode #Claude #個人開発 #AIと開発
+ハッシュタグ: #NoGreenBack #ClaudeCode #Claude #AIと開発 #生成AI #個人開発
 -->
 
 # Claude と一緒に作るときの「約束」

@@ -2,7 +2,7 @@
 題名（案）: Mac 版を Windows に ― 仕様書を真ん中に置いて、2 つの版を作る
 連載: NoGreenBack をつくる（C-2 / 全 10 回）
 見出し画像: Windows 版の画面（撮るもの。人が映らないように、カメラを外すか背景だけで）
-ハッシュタグ: #ClaudeCode #Claude #個人開発 #Windows #Mac
+ハッシュタグ: #NoGreenBack #ClaudeCode #Claude #個人開発 #Windows #移植
 -->
 
 # Mac 版を Windows に ― 仕様書を真ん中に置いて、2 つの版を作る

@@ -2,7 +2,7 @@
 題名（案）: グリーンバックなしで、自分だけを切り抜くアプリ「NoGreenBack」を作りました
 連載: NoGreenBack をつくる（A-1 / 全 10 回）
 見出し画像: drafts/images/01-header.png
-ハッシュタグ: #Mac #Windows #オンライン授業 #配信 #グリーンバック不要
+ハッシュタグ: #NoGreenBack #グリーンバック不要 #無料アプリ #オンライン授業 #解説動画 #背景透過 #Mac #Windows
 -->
 
 # グリーンバックなしで、自分だけを切り抜くアプリ「NoGreenBack」を作りました
