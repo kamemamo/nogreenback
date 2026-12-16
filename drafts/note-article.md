@@ -67,6 +67,7 @@ NoGreenBack の紹介を、note の連載 10 本に分けた下書きです。
 
 - `01-header.png` … 第 1 回の見出し画像（横 2560 × 縦 1340。note の推奨の 1280 × 670 と同じ比率で、2 倍の細かさ）
 - `01-what-it-can-do.png` … 第 1 回の図「NoGreenBack でできること」
+- `02-header.png` 〜 `10-header.png` … 第 2〜10 回の見出し画像（第 1 回と同じ形。題名と「第 N 回」の札を替えたもの）
 
 作り直すときは、`swift drafts/images/make-images.swift` を実行します。
 

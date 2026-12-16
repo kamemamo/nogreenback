@@ -169,6 +169,33 @@ func header(_ name: String, number: Int, lines: [String], note: String) {
 header("01-header", number: 1,
        lines: ["グリーンバックなしで、", "自分だけを切り抜くアプリ", "「NoGreenBack」を作りました"],
        note: "Mac・Windows 対応／無料")
+header("02-header", number: 2,
+       lines: ["画面の隅に自分を出す", "ワイプと、", "きれいに切り抜くコツ"],
+       note: "Zoom・Teams・OBS でも使えます")
+header("03-header", number: 3,
+       lines: ["画面や iPhone を背景に", "プロジェクターに", "全画面で出す"],
+       note: "OBS を使わずに、このアプリだけで")
+header("04-header", number: 4,
+       lines: ["書き込む・", "キーを見せる・", "指し示す"],
+       note: "手書き・ホワイトボード・キーボード・指し棒")
+header("05-header", number: 5,
+       lines: ["話した言葉を", "その場で字幕に。", "そのまま録画まで"],
+       note: "声はパソコンの中だけで文字にします")
+header("06-header", number: 6,
+       lines: ["作り始めたきっかけと、", "最初の 1 週間"],
+       note: "Claude と作った NoGreenBack")
+header("07-header", number: 7,
+       lines: ["Mac 版を Windows に", "仕様書を真ん中に置いて、", "2 つの版を作る"],
+       note: "Claude と作った NoGreenBack")
+header("08-header", number: 8,
+       lines: ["Claude と一緒に", "作るときの「約束」"],
+       note: "Claude と作った NoGreenBack")
+header("09-header", number: 9,
+       lines: ["画面の細かい所を", "大きく見せる", "背景の拡大と虫めがね"],
+       note: "Mac・Windows 対応／無料")
+header("10-header", number: 10,
+       lines: ["ATEM Mini（無印も）を", "ボタンで切り替える", "最近の小さな改良まとめ"],
+       note: "Mac・Windows 対応／無料")
 
 // ---------- 第 1 回の図: NoGreenBack でできること ----------
 render("01-what-it-can-do", width: 1280, height: 880) {
