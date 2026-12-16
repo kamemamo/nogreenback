@@ -71,6 +71,19 @@ NoGreenBack の紹介を、note の連載 10 本に分けた下書きです。
 
 作り直すときは、`swift drafts/images/make-images.swift` を実行します。
 
+### 人が映る画像は、人物を黒い人型に塗る
+
+note に載せる画像に人が映っているときは、顔が見えないように、人物を黒い人型に塗りつぶしてから使います（すべての回）。
+
+- `swift drafts/images/silhouette.swift 元の画像 書き出す画像.png` で塗れます。人の形は、アプリと同じ Apple の人物認識で取り出します。
+- `01-screenshot.png` … 第 1 回の画像。`docs/images/screenshot.jpg` の人物を黒く塗ったもの
+- `01-app.png` … 第 1 回の画像。`docs/images/sns-app-1.7.jpg` の人物を黒く塗ったもの
+- `03-output.png` … 第 3 回の画像。`docs/images/sns-output.jpg` の人物を黒く塗ったもの
+- 人が小さく映っていて見つからないときは、`--rect x,y,幅,高さ`（左上が原点）で人のまわりを指定します。第 1 回の 2 枚は、こう作りました。
+  - `swift drafts/images/silhouette.swift docs/images/screenshot.jpg drafts/images/01-screenshot.png --rect 650,550,600,420 --rect 780,780,420,190 --rect 860,860,300,105`
+  - `swift drafts/images/silhouette.swift docs/images/sns-app-1.7.jpg drafts/images/01-app.png --rect 560,480,280,210`
+- 「撮るもの」と書いた写真も、撮ったあとで同じように塗ってから載せます。
+
 ## ハッシュタグの案
 
 - 全部の回に付ける: `#NoGreenBack`（あとで連載をまとめて探せるように）

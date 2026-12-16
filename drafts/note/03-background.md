@@ -1,7 +1,7 @@
 <!--
 題名（案）: 画面や iPhone を背景にして、プロジェクターに全画面で出す
 連載: NoGreenBack をつくる（A-3 / 全 10 回）
-見出し画像: drafts/images/03-header.png（写真にするなら: docs/images/sns-output.jpg（PC の画面を背景に、右下に人物、上から手書き））
+見出し画像: drafts/images/03-header.png（写真にするなら: drafts/images/03-output.png（PC の画面を背景に、右下に人物、上から手書き。人物は黒く塗ったもの））
 ハッシュタグ: #NoGreenBack #グリーンバック不要 #プロジェクター #iPhone #キャプチャーボード #授業づくり
 -->
 
@@ -13,7 +13,7 @@ NoGreenBack の連載、第 3 回です。
 
 できあがった映像は、プロジェクターや外部モニターに画面いっぱいに出したり、そのまま録画したりできます。OBS などの配信ソフトを使わなくても、このアプリだけで授業の映像ができあがります。
 
-【画像】docs/images/sns-output.jpg … PC の画面を背景にして、右下に人物、その上から手書き
+【画像】drafts/images/03-output.png … PC の画面を背景にして、右下に人物、その上から手書き（docs/images/sns-output.jpg の人物を黒い人型に塗ったもの）
 
 ## 背景に選べるもの
 
