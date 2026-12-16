@@ -54,6 +54,15 @@ NoGreenBack の紹介を、note の連載 10 本に分けた下書きです。
 
 各回のファイルには、この文をすでに入れています。
 
+## 画像
+
+`drafts/images/` に、こちらで作った画像を置いています（人は映っていません）。
+
+- `01-header.png` … 第 1 回の見出し画像（横 2560 × 縦 1340。note の推奨の 1280 × 670 と同じ比率で、2 倍の細かさ）
+- `01-what-it-can-do.png` … 第 1 回の図「NoGreenBack でできること」
+
+作り直すときは、`swift drafts/images/make-images.swift` を実行します。
+
 ## ハッシュタグの案
 
 `#Mac` `#Windows` `#オンライン授業` `#配信` `#グリーンバック不要` `#ClaudeCode`（C の回）`#ATEMMini`（B-2）
