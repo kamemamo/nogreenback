@@ -50,7 +50,7 @@ Zoom や Teams で、画面を共有するときに「画面全体」を選び�
 - **Windows 版** は「Spout」という仕組みで送ります。送り手の名前は `NoGreenBack` です。
   - OBS などで受け取るところは、まだ実際には確かめていません。うまくいかなかったら教えてください。
 
-ほかにも、Resolume や MadMapper など、Syphon を受け取れるアプリで使えます。
+ほかにも、Resolume や MadMapper、Millumin、TouchDesigner など、Syphon を受け取れるアプリで使えます。
 
 ワイプと違って、OBS に送る人物は、元の大きさのままです。置く場所と大きさは OBS の側で決めます。
 
