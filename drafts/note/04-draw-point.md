@@ -106,7 +106,7 @@ Mac は ⌃⌥⌘（control・option・command）、Windows は Ctrl＋Alt＋Shi
 
 - 第 1 回: [グリーンバックなしで、自分だけを切り抜くアプリ「NoGreenBack」を作りました](https://note.com/kamemamo/n/n41aefc4e9b3a)
 - 第 2 回: [画面の隅に自分を出す ― ワイプと、きれいに切り抜くコツ](https://note.com/kamemamo/n/nf7676da0da0a)
-- 第 3 回: 画面や iPhone を背景にして、プロジェクターに全画面で出す
+- 第 3 回: [画面や iPhone を背景にして、プロジェクターに全画面で出す](https://note.com/kamemamo/n/n7491b6307ba1)
 - 第 4 回: 書き込む・キーを見せる・指し示す ― 手書き、キーボード、指し棒（この記事）
 - 第 5 回: 話した言葉をその場で字幕に。そのまま録画まで
 - 第 6 回: 作り始めたきっかけと、最初の 1 週間 ― Claude と作った NoGreenBack
