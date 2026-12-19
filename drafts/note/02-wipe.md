@@ -106,7 +106,7 @@ Fast・Balanced・Accurate の 3 つから選びます。Accurate ほど、髪�
 - 第 2 回: 画面の隅に自分を出す ― ワイプと、きれいに切り抜くコツ（この記事）
 - 第 3 回: [画面や iPhone を背景にして、プロジェクターに全画面で出す](https://note.com/kamemamo/n/n7491b6307ba1)
 - 第 4 回: [書き込む・キーを見せる・指し示す ― 手書き、キーボード、指し棒](https://note.com/kamemamo/n/n06ce5f0bf4e4)
-- 第 5 回: 話した言葉をその場で字幕に。そのまま録画まで
+- 第 5 回: [話した言葉をその場で字幕に。そのまま録画まで](https://note.com/kamemamo/n/n814422e48fad)
 - 第 6 回: 作り始めたきっかけと、最初の 1 週間 ― Claude と作った NoGreenBack
 - 第 7 回: Mac 版を Windows に ― 仕様書を真ん中に置いて、2 つの版を作る
 - 第 8 回: Claude と一緒に作るときの「約束」
