@@ -117,7 +117,7 @@ Windows 版にも、同じ 3 つの形と、手元の画面の虫めがねが入
 - 第 4 回: [書き込む・キーを見せる・指し示す ― 手書き、キーボード、指し棒](https://note.com/kamemamo/n/n06ce5f0bf4e4)
 - 第 5 回: [話した言葉をその場で字幕に。そのまま録画まで](https://note.com/kamemamo/n/n814422e48fad)
 - 第 6 回: [作り始めたきっかけと、最初の 1 週間 ― Claude と作った NoGreenBack](https://note.com/kamemamo/n/n02b0dee3981e)
-- 第 7 回: Mac 版を Windows に ― 仕様書を真ん中に置いて、2 つの版を作る
+- 第 7 回: [Mac 版を Windows に ― 仕様書を真ん中に置いて、2 つの版を作る](https://note.com/kamemamo/n/n9591f58e6a2d)
 - 第 8 回: Claude と一緒に作るときの「約束」
 - 第 9 回: 画面の細かい所を大きく見せる ― 背景の拡大と虫めがね（この記事）
 - 第 10 回: ATEM Mini（無印も）をボタンで切り替える。最近の小さな改良まとめ
