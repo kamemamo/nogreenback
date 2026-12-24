@@ -111,7 +111,7 @@ Mac は ⌃⌥⌘（control・option・command）、Windows は Ctrl＋Alt＋Shi
 - 第 5 回: [話した言葉をその場で字幕に。そのまま録画まで](https://note.com/kamemamo/n/n814422e48fad)
 - 第 6 回: [作り始めたきっかけと、最初の 1 週間 ― Claude と作った NoGreenBack](https://note.com/kamemamo/n/n02b0dee3981e)
 - 第 7 回: [Mac 版を Windows に ― 仕様書を真ん中に置いて、2 つの版を作る](https://note.com/kamemamo/n/n9591f58e6a2d)
-- 第 8 回: Claude と一緒に作るときの「約束」
+- 第 8 回: [Claude と一緒に作るときの「約束」](https://note.com/kamemamo/n/n13ed38f78e62)
 - 第 9 回: 画面の細かい所を大きく見せる ― 背景の拡大と虫めがね
 - 第 10 回: ATEM Mini（無印も）をボタンで切り替える。最近の小さな改良まとめ
 

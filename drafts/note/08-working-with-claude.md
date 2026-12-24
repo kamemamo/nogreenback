@@ -2,7 +2,7 @@
 題名（案）: Claude と一緒に作るときの「約束」
 連載: NoGreenBack をつくる（C-3 / 全 10 回）
 見出し画像: drafts/images/08-header.png（写真にするなら: CLAUDE.md を開いた画面（撮るもの。個人の情報が映らないように））
-ハッシュタグ: #NoGreenBack #ClaudeCode #Claude #AIと開発 #生成AI #個人開発
+ハッシュタグ: #NoGreenBack #グリーンバック不要 #ClaudeCode #Claude #AIと開発 #生成AI #個人開発 #アプリ開発
 -->
 
 # Claude と一緒に作るときの「約束」
@@ -13,7 +13,7 @@ Claude と一緒にアプリを作るときは、作業のたびに同じこと�
 
 今回は、NoGreenBack の `CLAUDE.md` に書いている約束と、なぜそう決めたかを紹介します。
 
-【画像】drafts/images/08-claude-md.png … CLAUDE.md をエディター風に表示したもの（ファイルの中身そのまま）
+【画像】drafts/images/08-claude-md.png … CLAUDE.md をエディター風に表示したもの（ファイルの中身そのまま）。キャプション「Claude への約束を書いた CLAUDE.md」
 
 ## 約束 1: ふつうの言葉で書く
 
