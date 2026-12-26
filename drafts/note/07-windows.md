@@ -122,8 +122,8 @@ Windows 版を作っているパソコンでは、2 台目の画面や ATEM ス�
 - 第 6 回: [作り始めたきっかけと、最初の 1 週間 ― Claude と作った NoGreenBack](https://note.com/kamemamo/n/n02b0dee3981e)
 - 第 7 回: Mac 版を Windows に ― 仕様書を真ん中に置いて、2 つの版を作る（この記事）
 - 第 8 回: [Claude と一緒に作るときの「約束」](https://note.com/kamemamo/n/n13ed38f78e62)
-- 第 9 回: 画面の細かい所を大きく見せる ― 背景の拡大と虫めがね
-- 第 10 回: ATEM Mini（無印も）をボタンで切り替える。最近の小さな改良まとめ
+- 第 9 回: [画面の細かい所を大きく見せる ― 背景の拡大と虫めがね](https://note.com/kamemamo/n/nbf59cf7da4f1)
+- 第 10 回: [ATEM Mini（無印も）をボタンで切り替える。最近の小さな改良まとめ](https://note.com/kamemamo/n/na8fa6d9c0683)
 
 ---
 
