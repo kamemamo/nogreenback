@@ -74,7 +74,7 @@
                 <ToggleButton Style="{StaticResource PillToggle}" Content="{l:L 指し棒}" IsChecked="{Binding State.PointerOn}" x:Name="PointerButton"
                               ToolTip="{l:L 'マウスの位置を指し棒の矢印で指します (オンの間はマウスカーソルを隠します)。%@L', Shortcut=True}"/>
                 <ToggleButton Style="{StaticResource PillToggle}" Content="{l:L 拡大}" IsChecked="{Binding State.ZoomOn}" x:Name="ZoomButton"
-                              ToolTip="{l:L '背景 (この PC の画面やキャプチャー機器など) の、マウスのまわりを大きくして出します。人物や字幕は大きくしません。%@ホイールで倍率を変えられます。Esc で元に戻ります', Shortcut=True}"/>
+                              ToolTip="{l:L '背景 (この PC の画面やキャプチャー機器など) の、マウスのまわりを大きくして出します。キャプチャー機器などは、プレビューを押した所を大きくします。人物や字幕は大きくしません。%@ホイールで倍率を変えられます。Esc で元に戻ります', Shortcut=True}"/>
                 <!-- ATEM の入力ボタンと「ミックス」は、ATEM が USB でつながっている間だけここに出す -->
                 <StackPanel x:Name="AtemButtons" Orientation="Horizontal">
                     <StackPanel.Style>

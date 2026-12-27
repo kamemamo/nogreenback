@@ -5,6 +5,7 @@
 // ホイール: 修飾キー (ショートカットと同じ組み合わせ) を押しながら回すと倍率を変える。全画面出力の上ではホイールだけでよい。
 // ほかのアプリを操作中でも効くよう、低レベルのマウスフック (WH_MOUSE_LL) で見る。フックは専用のスレッドに置く
 // (UI のスレッドが忙しいときに、マウスの動きが遅れないように)。拡大に使ったホイールは、ほかのアプリには渡さない。
+// プレビューを押す: 拡大している間、押した所を拡大の場所にする (キャプチャー機器など、マウスで直接指せない背景のため)。
 // Esc: 拡大している間だけ HotKeys が登録する (ほかのアプリを操作中でも効く)。
 
 using System.ComponentModel;
@@ -31,6 +32,12 @@ public sealed partial class ZoomController : IDisposable
     float appear;
     /// 拡大の中心 (合成した映像の座標)。マウスになめらかについていく
     Point? center;
+    /// プレビューを押して選んだ拡大の場所 (合成した映像の座標)。離しても、その場所に残す
+    Point? pressed;
+    /// プレビューの映像の上で押し始めたか (黒い余白で押し始めたときは、動かしても何もしない)
+    bool pressing;
+    /// 「全体」でプレビューを押している間の、直前のマウスの位置と、もう動かし始めたか
+    (Point Last, bool Moved)? grab;
     /// ホイールで拡大を始めたときの倍率 (「拡大の倍率」の代わりに使う)
     float? startScale;
 
@@ -59,7 +66,7 @@ public sealed partial class ZoomController : IDisposable
             case nameof(AppState.ZoomOn):
                 if (model.State.ZoomOn)
                 {
-                    if (scale <= 1.001f) center = null;   // 前の中心から動かずに、今のマウスの所から寄る
+                    if (scale <= 1.001f) center = pressed = null;   // 前の中心から動かずに、今のマウスの所から寄る
                     target = startScale ?? (float)s.ZoomLevel;
                 }
                 else target = 1;
@@ -154,8 +161,66 @@ public sealed partial class ZoomController : IDisposable
         return new ScreenLensState(d, false, z.Scale, 0, 0, 0, 0, 0, area, z.LensAppear);
     }
 
+    /// 拡大している間に、操作ウィンドウのプレビューを押して拡大の場所を動かす (m と size はプレビューの画素)。
+    /// 虫めがね: 押した所・動かした先に虫めがねが来る。
+    /// 全体: 押したまま動かすと、絵をつかんだように、動かした向きに背景が動く。動かさずに離すと、押した所を拡大する
+    public void PreviewPressed(HostPress press, Point m, Size size)
+    {
+        if (press == HostPress.Cancel || model.Video.Canvas is not { } canvas || CanvasFromFitted(m, size, canvas) is not { } p)
+        {
+            pressing = false;
+            grab = null;
+            return;
+        }
+        if (press == HostPress.Down) pressing = p.X >= 0 && p.Y >= 0 && p.X < canvas.Width && p.Y < canvas.Height;
+        if (!pressing) return;
+        if (press == HostPress.Up) pressing = false;
+        if (!model.State.ZoomOn || model.Video.BackgroundFrame is not { } frame) { grab = null; return; }
+
+        if (model.Settings.IsLens)
+        {
+            grab = null;
+            if (press != HostPress.Up) pressed = p;
+            return;
+        }
+        switch (press)
+        {
+            case HostPress.Down:
+                grab = (p, false);
+                break;
+            case HostPress.Drag when grab is { } g:
+                var d = p - g.Last;
+                // 手がわずかに動いただけなら、押しただけとみなす
+                if (!g.Moved && d.Length <= 8) break;
+                grab = (p, true);
+                // 中心を c だけ動かすと、背景は c × (1 − 倍率) だけ動く。背景がマウスと同じだけ動くように、その逆を使う
+                double k = Math.Max(target - 1, 0.1);
+                var c = (g.Moved ? pressed : null) ?? center ?? new Point(frame.X + frame.Width / 2, frame.Y + frame.Height / 2);
+                pressed = ClampTo(frame, c - d / k);
+                break;
+            case HostPress.Up:
+                if (grab is { Moved: false }) pressed = p;
+                grab = null;
+                break;
+        }
+    }
+
+    /// 映像を size に収まるように拡大・縮小して真ん中に出しているとき (プレビューと全画面出力)、
+    /// その中の点 m を、合成した映像の座標に直す
+    static Point? CanvasFromFitted(Point m, Size size, CanvasInfo canvas)
+    {
+        if (canvas.Width <= 0 || canvas.Height <= 0 || size.Width <= 0 || size.Height <= 0) return null;
+        double sc = Math.Min(size.Width / canvas.Width, size.Height / canvas.Height);
+        double tx = (size.Width - canvas.Width * sc) / 2, ty = (size.Height - canvas.Height * sc) / 2;
+        return new Point((m.X - tx) / sc, (m.Y - ty) / sc);
+    }
+
+    static Point ClampTo(BackgroundFrame frame, Point p) =>
+        new(Math.Clamp(p.X, frame.X, frame.X + frame.Width), Math.Clamp(p.Y, frame.Y, frame.Y + frame.Height));
+
     /// 拡大の中心にするマウスの位置 (合成した映像の座標)。
-    /// マウスが全画面出力の画面か、背景にしている画面の上にあるときだけ (ほかの画面にあるときは null = 中心を動かさない)
+    /// マウスが全画面出力の画面か、背景にしている画面の上にあるときは、マウスの所。
+    /// ほかの画面にあるときは、プレビューを押して選んだ場所 (選んでいなければ null = 中心を動かさない)
     Point? MouseCenter(BackgroundFrame frame)
     {
         if (!GetCursorPos(out var m)) return null;
@@ -165,16 +230,20 @@ public sealed partial class ZoomController : IDisposable
         if (model.Outputs.FullDisplay?.Name == d.Name)
         {
             // 全画面出力は、映像を画面に収まるように拡大して真ん中に出しているので、その逆をたどる (指し棒と同じ)
-            if (model.Video.Canvas is not { } canvas) return null;
-            double sc = Math.Min((double)d.Width / canvas.Width, (double)d.Height / canvas.Height);
-            double tx = (d.Width - canvas.Width * sc) / 2, ty = (d.Height - canvas.Height * sc) / 2;
-            p = new Point((m.X - d.Left - tx) / sc, (m.Y - d.Top - ty) / sc);
+            if (model.Video.Canvas is not { } canvas
+                || CanvasFromFitted(new Point(m.X - d.Left, m.Y - d.Top), new Size(d.Width, d.Height), canvas) is not { } c) return null;
+            p = c;
+            pressed = null;   // 次にほかの画面へ移ったとき、前に押した場所へ戻らないように
         }
         else if (model.Video.Background.ScreenName == d.Name && CanvasFromBackground(model.Video, d, m.X, m.Y, zoomed: false) is { } b)
+        {
             p = b;
+            pressed = null;
+        }
+        else if (pressed is { } chosen) p = chosen;
         else return null;
         // 背景の外 (比率が違うときの黒い余り) を中心にすると、拡大したときに黒い所が出るので、背景の中に収める
-        return new Point(Math.Clamp(p.X, frame.X, frame.X + frame.Width), Math.Clamp(p.Y, frame.Y, frame.Y + frame.Height));
+        return ClampTo(frame, p);
     }
 
     /// 背景にしている画面 d の上の点 (画面全体の座標) を、合成した映像の座標に直す
