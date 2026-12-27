@@ -26,6 +26,7 @@ public partial class MainWindow : Window
         model.State.FpsText = "— fps";
 
         PreviewHost.PixelSizeChanged += (hwnd, w, h) => model.Video.AttachPreview(hwnd, w, h);
+        PreviewHost.Pressed += model.Zoom.PreviewPressed;
         StateChanged += (_, _) => model.Video.SetPreviewVisible(WindowState != WindowState.Minimized && !model.State.Compact);
 
         // 全画面出力を出したら、操作ウィンドウをツールバーだけにする (閉じたら元に戻す)。
