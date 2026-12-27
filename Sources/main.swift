@@ -591,6 +591,11 @@ final class PreviewView: MTKView, MTKViewDelegate {
     var processor: Processor!
     /// false なら市松模様の代わりに黒を敷く (全画面出力用)
     var checkered = true
+    enum Press { case down, drag, up }
+    /// 映像の上を押したとき・押したまま動かしたとき・離したときに呼ぶ (合成した映像の座標)。拡大の場所を動かすのに使う
+    var onPress: ((Press, CGPoint) -> Void)?
+    /// 映像の上で押し始めたか (黒い余白で押し始めたときは、動かしても何もしない)
+    private var pressing = false
     private var checker: CIImage = {
         let f = CIFilter.checkerboardGenerator()
         f.color0 = CIColor(red: 0.8, green: 0.8, blue: 0.8)
@@ -606,6 +611,38 @@ final class PreviewView: MTKView, MTKViewDelegate {
         colorPixelFormat = .bgra8Unorm
         delegate = self
         processor.addView(self)
+    }
+
+    // 他のアプリを操作中でも、最初の 1 回から効くようにする
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { onPress != nil }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let onPress, let (p, canvas) = canvasPoint(event), canvas.contains(p) else {
+            return super.mouseDown(with: event)
+        }
+        pressing = true
+        onPress(.down, p)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard pressing, let (p, _) = canvasPoint(event) else { return super.mouseDragged(with: event) }
+        onPress?(.drag, p)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard pressing else { return super.mouseUp(with: event) }
+        pressing = false
+        if let (p, _) = canvasPoint(event) { onPress?(.up, p) }
+    }
+
+    /// マウスの位置を、合成した映像の座標に直す (draw で映像を収めている計算の逆)
+    private func canvasPoint(_ event: NSEvent) -> (CGPoint, CGRect)? {
+        guard let e = processor.latestImage?.extent, e.width > 0, e.height > 0,
+              bounds.width > 0, bounds.height > 0 else { return nil }
+        let m = convert(event.locationInWindow, from: nil)
+        let s = min(bounds.width / e.width, bounds.height / e.height)
+        let tx = (bounds.width - e.width * s) / 2, ty = (bounds.height - e.height * s) / 2
+        return (CGPoint(x: (m.x - tx) / s, y: (m.y - ty) / s), e)
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -1183,6 +1220,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     var zoomScale: CGFloat = 1
     /// 拡大の中心 (合成した映像の座標)。マウスになめらかについていく
     var zoomCenter: CGPoint?
+    /// プレビューを押して選んだ拡大の場所 (合成した映像の座標)。離しても、その場所に残す
+    var zoomPressed: CGPoint?
+    /// 「全体」でプレビューを押している間の、直前のマウスの位置と、もう動かし始めたか
+    var zoomGrab: (last: CGPoint, moved: Bool)?
     var zoomTimer: Timer?
     /// 拡大している間だけ登録する Esc のショートカットの番号
     var zoomEscID: UInt32?
@@ -1622,6 +1663,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
 
         let preview = PreviewView(frame: .zero, device: processor.device)
         preview.setup(processor: processor)
+        preview.onPress = { [weak self] press, p in self?.previewPressed(press, at: p) }
 
         cameraPopup.target = self
         cameraPopup.action = #selector(cameraChanged)
@@ -1830,7 +1872,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         pointerButton = toolbarToggle(L("指し棒"), #selector(pointerToggled(_:)))
         pointerButton.toolTip = L("マウスの位置を指し棒の矢印で指します (オンの間はマウスカーソルを隠します)。%@L", HotKeys.modifierSymbols)
         zoomButton = toolbarToggle(L("拡大"), #selector(zoomToggled(_:)))
-        zoomButton.toolTip = L("背景 (Mac の画面や iPhone の画面など) の、マウスのまわりを大きくして出します。人物や字幕は大きくしません。%@ を押しながらホイールで倍率を変えられます。Esc で元に戻ります", HotKeys.modifierSymbols)
+        zoomButton.toolTip = L("背景 (Mac の画面や iPhone の画面など) の、マウスのまわりを大きくして出します。iPhone の画面などは、プレビューを押した所を大きくします。人物や字幕は大きくしません。%@ を押しながらホイールで倍率を変えられます。Esc で元に戻ります", HotKeys.modifierSymbols)
         let zoomPopup = NSPopUpButton()
         zoomPopup.addItems(withTitles: Self.zoomChoices.map { L("%@ 倍", $0.formatted()) })
         zoomPopup.selectItem(at: Self.zoomChoices.firstIndex { abs($0 - zoomLevel) < 0.01 } ?? 1)
@@ -2803,7 +2845,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
     /// 拡大を始める・やめる (scale: 始めるときの倍率。nil なら「拡大の倍率」)。
     /// 倍率は急に変えず、0.3 秒ほどかけてなめらかに寄る・戻る
     func setZoom(_ on: Bool, scale: CGFloat? = nil) {
-        if on, !zoomOn, zoomScale <= 1.001 { zoomCenter = nil }   // 前の中心から動かずに、今のマウスの所から寄る
+        if on, !zoomOn, zoomScale <= 1.001 {   // 前の中心から動かずに、今のマウスの所から寄る
+            zoomCenter = nil
+            zoomPressed = nil
+        }
         zoomOn = on
         zoomButton.state = on ? .on : .off
         zoomTarget = on ? (scale ?? CGFloat(zoomLevel)) : 1
@@ -2902,8 +2947,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         screenLens?.show(ScreenLensFrame(content: content, appear: appear), on: screen)
     }
 
+    /// 拡大している間に、プレビューを押して拡大の場所を動かす。
+    /// 虫めがね: 押した所・動かした先に虫めがねが来る。
+    /// 全体: 押したまま動かすと、絵をつかんだように、動かした向きに背景が動く。動かさずに離すと、押した所を拡大する
+    func previewPressed(_ press: PreviewView.Press, at p: CGPoint) {
+        guard zoomOn, let frame = processor.backgroundFrame else { zoomGrab = nil; return }
+        if zoomShape != 0 {
+            zoomGrab = nil
+            if press != .up { zoomPressed = p }
+            return
+        }
+        switch press {
+        case .down:
+            zoomGrab = (p, false)
+        case .drag:
+            guard let grab = zoomGrab else { return }
+            let dx = p.x - grab.last.x, dy = p.y - grab.last.y
+            // 手がわずかに動いただけなら、押しただけとみなす
+            guard grab.moved || hypot(dx, dy) > 8 else { return }
+            zoomGrab = (p, true)
+            // 中心を c だけ動かすと、背景は c × (1 − 倍率) だけ動く。背景がマウスと同じだけ動くように、その逆を使う
+            let k = max(zoomTarget - 1, 0.1)
+            let c = (grab.moved ? zoomPressed : nil) ?? zoomCenter ?? CGPoint(x: frame.midX, y: frame.midY)
+            zoomPressed = CGPoint(x: min(max(c.x - dx / k, frame.minX), frame.maxX),
+                                  y: min(max(c.y - dy / k, frame.minY), frame.maxY))
+        case .up:
+            if let grab = zoomGrab, !grab.moved { zoomPressed = p }
+            zoomGrab = nil
+        }
+    }
+
     /// 拡大の中心にするマウスの位置 (合成した映像の座標)。
-    /// マウスが全画面出力の画面か、背景にしている画面の上にあるときだけ (ほかの画面にあるときは nil = 中心を動かさない)
+    /// マウスが全画面出力の画面か、背景にしている画面の上にあるときは、マウスの所。
+    /// ほかの画面にあるときは、プレビューを押して選んだ場所 (選んでいなければ nil = 中心を動かさない)
     func zoomMouseCenter(in frame: CGRect) -> CGPoint? {
         let m = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(m, $0.frame, false) }) else { return nil }
@@ -2911,9 +2987,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate, NS
         if outputWindow != nil, screen == outputScreen {
             guard let c = canvasPoint(fromOutput: m, on: screen) else { return nil }
             p = c
+            zoomPressed = nil   // 次にほかの画面へ移ったとき、前に押した場所へ戻らないように
         } else if let name = processor.background.screenName, screen.localizedName == name,
                   let b = canvasPoint(fromBackground: m, on: screen, zoomed: false) {
             p = b
+            zoomPressed = nil
+        } else if let pressed = zoomPressed {
+            p = pressed
         } else {
             return nil
         }

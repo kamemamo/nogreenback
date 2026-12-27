@@ -214,7 +214,7 @@
 "iPhone・iPad の画面: %@" = "iPhone/iPad screen: %@";
 "押したキーをキーボードの絵で光らせるには、「システム設定 > プライバシーとセキュリティ > 入力監視」で NoGreenBack を許可し、アプリを開き直してください。" = "To light up the keys you press on the keyboard, allow NoGreenBack in System Settings > Privacy & Security > Input Monitoring, then reopen the app.";
 "拡大" = "Zoom";
-"背景 (Mac の画面や iPhone の画面など) の、マウスのまわりを大きくして出します。人物や字幕は大きくしません。%@ を押しながらホイールで倍率を変えられます。Esc で元に戻ります" = "Magnifies the background (your Mac's screen, an iPhone screen and so on) around the mouse. The person and subtitles stay the same size. Hold %@ and turn the wheel to change the zoom level. Press Esc to go back";
+"背景 (Mac の画面や iPhone の画面など) の、マウスのまわりを大きくして出します。iPhone の画面などは、プレビューを押した所を大きくします。人物や字幕は大きくしません。%@ を押しながらホイールで倍率を変えられます。Esc で元に戻ります" = "Magnifies the background (your Mac's screen, an iPhone screen and so on) around the mouse. For an iPhone screen and the like, press the preview to choose the spot. The person and subtitles stay the same size. Hold %@ and turn the wheel to change the zoom level. Press Esc to go back";
 "%@ 倍" = "%@×";
 "「拡大」を押したときの倍率" = "The zoom level used when you press Zoom";
 "拡大の倍率" = "Zoom level";
